@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added an installable `ksc-auto-harness` for running jobs on the KISTI KSC supercomputers (Neuron, Hangang) from a Windows PC with WSL: one human OTP login reused for unattended work without handling a password or OTP, mandatory `sbatch` rules, dry-run submission, early-failure guards, a shared slot-job queue and failure triage.
 - Bundled `qsar-evolve` to capture run feedback, validate reusable harness improvements and carry a recorded version into subsequent runs while preserving active research evidence.
 - Added QSAR collection, curation, preprocessing, feature generation, training, evaluation, improvement and independent review skills, with 12 native agent roles and portable runtime tools.
 - Added auditable source coverage, molecular identity and curation evidence, fold-local model search, sealed evaluation and release checks.

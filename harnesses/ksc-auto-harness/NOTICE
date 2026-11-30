@@ -1,0 +1,10 @@
+KSC Auto Harness
+Copyright 2026 AAAlab contributors
+
+Licensed under the Apache License, Version 2.0.
+This package contains agent skill instructions, shell helper scripts, installers and
+documentation. It does not include or redistribute KSC software or documentation, account
+data, or NVIDIA NGC container images.
+
+External services and software keep their own licenses and terms of use. Users who run
+them must comply with their upstream terms.

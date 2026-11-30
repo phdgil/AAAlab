@@ -16,6 +16,7 @@ Bundled harnesses are:
 | [qsar-autoresearch-harness](harnesses/qsar-autoresearch-harness/README.md) | End-to-end QSAR stage skills, independent review and bounded improvement | `qsar-autoresearch-harness` |
 | [openmra-harness](harnesses/openmra-harness/README.md) | Auditable Windows GUI execution and read-only report validation for OpenMRA v0.2.0 RM-mode workbooks | `openmra-harness` |
 | [research-manuscript-harness](harnesses/research-manuscript-harness/README.md) | Complete submission-bundle preparation: main text, concise SI, essential workbooks, discovery-first cover letters, TOC graphics, matched TIFFs, references, rendered proofs, and independent QA | `research-manuscript-harness` |
+| [ksc-auto-harness](harnesses/ksc-auto-harness/README.md) | KISTI KSC supercomputer (Neuron / Hangang, Slurm) job workflow from a Windows PC with WSL: a human-only OTP login reused for unattended work, mandatory sbatch rules, dry-run submission, early-failure guards, and failure triage | `ksc-auto-harness` |
 
 ## Installation Model
 
@@ -73,6 +74,7 @@ aaalab install qsar-autoresearch-harness
 aaalab install openmra-harness
 aaalab install research-manuscript-harness
 aaalab install korean-document-style-harness
+aaalab install ksc-auto-harness
 ```
 
 One-shot:
@@ -83,6 +85,7 @@ npx --yes github:phdgil/AAAlab install qsar-autoresearch-harness
 npx --yes github:phdgil/AAAlab install openmra-harness
 npx --yes github:phdgil/AAAlab install research-manuscript-harness
 npx --yes github:phdgil/AAAlab install korean-document-style-harness
+npx --yes github:phdgil/AAAlab install ksc-auto-harness
 ```
 
 Custom agent home:
@@ -93,6 +96,7 @@ aaalab install qsar-autoresearch-harness --agent-home "$HOME/.codex"
 aaalab install openmra-harness --agent-home "$HOME/.codex"
 aaalab install research-manuscript-harness --agent-home "$HOME/.codex"
 aaalab install korean-document-style-harness --agent-home "$HOME/.codex"
+aaalab install ksc-auto-harness --agent-home "$HOME/.codex"
 ```
 
 From a local clone:
@@ -105,6 +109,7 @@ PowerShell:
 .\install.ps1 -Harness openmra-harness
 .\install.ps1 -Harness research-manuscript-harness
 .\install.ps1 -Harness korean-document-style-harness
+.\install.ps1 -Harness ksc-auto-harness
 ```
 
 macOS/Linux:
@@ -115,6 +120,7 @@ macOS/Linux:
 ./install.sh openmra-harness
 ./install.sh research-manuscript-harness
 ./install.sh korean-document-style-harness
+./install.sh ksc-auto-harness
 ```
 
 ## Validate
@@ -163,6 +169,9 @@ AAAlab/
       skills/
         research-manuscript/
         research-manuscript-harness/
+    ksc-auto-harness/
+      skills/
+        ksc-auto/
 ```
 
 Each harness directory is expected to be self-contained enough to install independently, while the repo root provides shared validation and install entry points.
