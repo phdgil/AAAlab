@@ -55,6 +55,8 @@ Host *
 ```
 `mkdir -p ~/.ssh/cm && chmod 700 ~/.ssh ~/.ssh/cm`. Keep one alias per account (e.g. `neuron-1/2/3`); the socket path contains the user name, so each account has its own master.
 
+**Security: the open master connection is a login.** `ControlPersist 12h` keeps an authenticated session alive for up to 12 hours, and for as long as the human's ssh window stays open. Anyone who can run commands as your WSL user during that time can use the cluster as you, without a password or OTP. Use this setup only on a PC that you alone control, never on a shared lab or classroom PC; close the connection with `ssh -O exit neuron` when you are done (`ssh -O check neuron` shows whether one is open); never share an account: every person logs in with their own KSC account and OTP.
+
 Human step (from PowerShell, keep that window open): `wsl -d Ubuntu-24.04 ssh neuron`, answer `Password(OTP)` then `Password`.
 
 Agent step, always first: `bash scripts/ksc_check.sh`. Exit 0 = alive. Exit 2 = no master: stop, report, wait for the human. All helper scripts use `BatchMode=yes`, so without a master they fail at once instead of prompting, and they never send a password.

@@ -74,7 +74,7 @@ If the connection is gone (the PC slept or rebooted, WSL stopped, or the connect
 ## Safety
 
 - Use only your own KSC account. Never share your password, your OTP or your open session.
-- Anyone who can run commands in your WSL session can use the open connection without a password or OTP. Do not leave it open on a shared lab PC, and lock the screen when you step away.
+- Anyone who can run commands in your WSL session can use the open connection without a password or OTP. Use this setup only on a PC that you alone control, never on a shared lab or classroom PC, and lock the screen when you step away.
 - Closing the PowerShell window does not necessarily end the connection: with the entry in `SKILL.md` it stays in the background until it has been idle for 12 hours. When you are finished, close it explicitly:
 
   ```powershell
