@@ -2,7 +2,7 @@
 
 ## Original package content
 
-The skill text (`SKILL.md`), helper shell scripts, installers, validation script and documentation were authored for AAAlab and are distributed under the repository Apache License 2.0.
+The skill text (`SKILL.md`), helper shell scripts, installers, validation script and documentation are original content of this harness, contributed to AAAlab and distributed under the repository Apache License 2.0.
 
 ## External services and software
 
