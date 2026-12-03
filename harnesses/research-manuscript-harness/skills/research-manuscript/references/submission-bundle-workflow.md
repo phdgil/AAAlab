@@ -253,15 +253,15 @@ Create the external QA receipt inside the bundle only after an independent revie
 }
 ```
 
-`identity`, `role`, and a descriptive `independence_basis` must be non-empty. `reviewed_at` must be an ISO-8601 timestamp with a timezone and must not be in the future. Top-level `outcome` and all three scope outcomes must be exactly `approved`, and `unresolved_blockers` must be an empty array. `artifact_hashes` must cover the current main DOCX, SI DOCX, workbook, configured graphical TOC, and **every** TIFF discovered under `--tiff-dir`; there is no fixed artifact count. Additional stated hashes are checked if supplied.
+`identity`, `role`, and a descriptive `independence_basis` must be non-empty. `reviewed_at` must be an ISO-8601 timestamp with a timezone and must not be in the future. Top-level `outcome` and all three scope outcomes must be exactly `approved`, and `unresolved_blockers` must be an empty array. `artifact_hashes` must cover every active primary input for the selected profile—the current main DOCX, SI DOCX, workbook or `--data-archive` (unless `--no-workbook`), configured graphical TOC (unless `--no-toc`), and **every** TIFF discovered under `--tiff-dir`; there is no fixed artifact count. Additional stated hashes are checked if supplied.
 
 Keep detailed visual, citation, and scientific review evidence in the external run records and cite it from the publication receipt. The implemented QA object records outcomes and hash binding; it does not authenticate reviewer identity, independence, or scientific claims. A boolean such as `scientifically_verified` is ignored and cannot substitute for review.
 
-Gate: fresh PDFs pass render comparison and external QA status is `CURRENT_APPROVED`, bound to the final main DOCX, SI DOCX, workbook, graphical TOC, and every TIFF discovered under `--tiff-dir`.
+Gate: fresh PDFs pass render comparison and external QA status is `CURRENT_APPROVED`, bound to every active artifact (`main_docx`, `si_docx`, optional `workbook`/`data_archive` and `toc`, and every TIFF discovered under `--tiff-dir`).
 
 ## Stage 9 — Cover letter and human-fact gate
 
-Write a concise, discovery-first cover letter. State the research question, principal discovery, strongest evidence, fit for the journal, and bounded significance. Add only required declarations. Do not turn it into a project timeline, version history, implementation narrative, technical changelog, or exhaustive methods summary.
+Write a concise, discovery-first cover letter (typically 1 page). State the research question, principal discovery, strongest evidence, fit for the journal, and bounded significance. Add only required declarations. Never recite administrative compliance metrics (such as word counts, page limits, or display-item tallies), dump unexplained database/metric lists, or turn the cover letter into a project timeline, version history, implementation narrative, technical changelog, or exhaustive methods summary.
 
 Obtain explicit human confirmation for author names/order, affiliations, corresponding author, funding/grants, COI, permissions, prior/submitted status, and actual AI use/disclosure. Preserve the confirmation reference in the run records without publishing private correspondence. Missing or ambiguous facts remain blockers; never fill them from inference.
 
@@ -303,6 +303,13 @@ python scripts/audit_submission_bundle.py \
   --checksum-manifest REL \
   --qa-receipt REL
 ```
+
+Journal-profile options generalize the same structural audit across journals without weakening fail-closed checks:
+
+- **Tabular supplement**: supply `--workbook REL` (XLSX), `--data-archive REL` (verified ZIP data archive checked under the `workbook` gate), or `--no-workbook`. Exactly one valid choice is required; omitting all three or combining `--no-workbook` with `--workbook`/`--data-archive` emits `INVALID_INPUT` (exit `1`).
+- **Graphical TOC**: supply `--toc REL` (raster or DOCX container) or `--no-toc`. One choice is required; `--no-toc` marks `gates.toc.status` as `NOT_APPLICABLE` instead of failing.
+- **Citation style**: `--citation-style {numeric,author-year}` (default `numeric`). Under `author-year`, the bibliography heading/entry check runs without enforcing `[1]` bracket citation rules, and trailing tables/captions/headings after `References` terminate the bibliography scan cleanly.
+- **Figure layout policies**: `--figure-placement {inline,legends-only}` (default `inline`; under `legends-only`, main-manuscript captions without embedded images still validate their corresponding standalone TIFFs in `--tiff-dir`) and `--si-tiff-policy {required,embedded-only}` (default `required`; under `embedded-only`, SI figures are audited as embedded DOCX images unless standalone SI TIFFs are also supplied).
 
 `--toc` is a bundle-relative graphical-TOC raster or DOCX path. `--checksum-manifest` is the bundle-relative inventory path. `--qa-receipt` is optional to the CLI but required for publication eligibility. All configured paths must resolve inside the bundle root. The auditor rejects absolute, drive-qualified, escaping, symlinked, or junction-traversing paths; reads Office packages in place; makes no source writes; and emits one JSON receipt to standard output. Store that JSON outside the audited bundle to avoid a circular manifest.
 

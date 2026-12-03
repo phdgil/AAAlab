@@ -21,8 +21,10 @@ Discover and freeze the authoritative submission package before editing, map eve
 
 ## Reader-focused package structure
 
-- Make the cover letter concise and journal-specific. State the contribution, fit, principal evidence, required disclosures, and included materials without copying the abstract, inflating novelty, or adding unsupported metrics.
-- Make SI understandable to a reader but nonduplicative of the main text. Use scoped pointers instead of repeating narrative, and move an SI-only analysis with its methods, results, captions, and data dependencies together.
+- Make the cover letter concise (typically 1 page) and journal-specific. State the contribution, fit, principal evidence, required disclosures, and included materials without copying the abstract, inflating novelty, adding unsupported metrics, dumping opaque database lists, or reciting word-count/page-limit formatting compliance tallies.
+- Make SI understandable to a reader and nonduplicative of the main text, free of editorial changelog notes (`"Moved from the main text..."`). Use scoped pointers instead of repeating narrative, and move an SI-only analysis with its methods, results, captions, and data dependencies together.
+- Enforce the **One-Place Caveat Rule**: state each limitation cleanly where it governs interpretation and synthesize once in Discussion without repeating identical caveat clauses across sections.
+- Require **Sub-Regime Domain Interpretation** for heterogeneous external evaluations and an **Operational Application Workflow** in Discussion/Conclusions detailing applicability boundaries, abstention rules, and escalation criteria.
 - Balance the abstract across all retained result categories; do not foreground a category the final manuscript does not retain.
 - Put model-selection evidence before downstream performance. Explain failed, merged, and rejected candidates when they determine the final result.
 - Do not give a baseline that measures a different construct main-text emphasis. Place it in SI with the mismatch and purpose stated.

@@ -14,6 +14,7 @@ $required = @(
     (Join-Path $skillRoot "references\agents\qa-reviewer.md"),
     (Join-Path $skillRoot "scripts\audit_docx.py"),
     (Join-Path $skillRoot "scripts\audit_submission_bundle.py"),
+    (Join-Path $skillRoot "scripts\test_audit_docx.py"),
     (Join-Path $skillRoot "scripts\test_submission_bundle.py"),
     (Join-Path $skillRoot "scripts\test_submission_bundle_docx.py"),
     (Join-Path $skillRoot "scripts\test_submission_bundle_workbook.py"),

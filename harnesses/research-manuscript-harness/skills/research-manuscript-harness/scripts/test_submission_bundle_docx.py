@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -12,11 +14,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from audit_submission_bundle import (  # noqa: E402
+    BundleConfig,
     FindingLog,
     _label_references,
     _owned_image_occurrences,
     _parse_docx,
     audit_bundle,
+    main,
 )
 from test_submission_bundle import (  # noqa: E402
     A,
@@ -27,8 +31,10 @@ from test_submission_bundle import (  # noqa: E402
     W,
     WP,
     _create_bundle,
+    _drawing,
     _file_hash,
     _paragraph,
+    _png_bytes,
     _write_docx,
     _write_manifest,
 )
@@ -364,6 +370,138 @@ class DrawingOwnershipTests(unittest.TestCase):
                 self.assertIsNone(occurrences[0][1])
                 self.assertIn(expected_code, _finding_codes(findings))
                 self.assertEqual("UNVERIFIED", findings.status("images"))
+
+
+class RegressionAndJournalProfileTests(unittest.TestCase):
+    def test_trailing_table_decimals_after_references_do_not_corrupt_bibliography(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "trailing-table.docx"
+            table_xml = (
+                "<w:tbl><w:tr><w:tc>"
+                + _paragraph("0.936")
+                + "</w:tc><w:tc>"
+                + _paragraph("1.25")
+                + "</w:tc></w:tr></w:tbl>"
+            )
+            body = (
+                _paragraph("Supporting evidence [1, 2].")
+                + _paragraph("References")
+                + _paragraph("1. First synthetic reference.")
+                + _paragraph("2. Second synthetic reference.")
+                + _paragraph("Tables")
+                + _paragraph("Table 1. Synthetic performance summary.")
+                + table_xml
+            )
+            _write_body_docx(path, body)
+            findings = FindingLog()
+            result = _parse_docx(path, path.name, "main", findings)
+            self.assertEqual([1, 2], result["bibliography_numbers"])
+            self.assertNotIn(0, result["bibliography_numbers"])
+            self.assertEqual("PASS", findings.status("bibliography"))
+
+    def test_percent_and_decimal_after_table_reference_are_ignored(self) -> None:
+        findings = FindingLog()
+        parsed = _label_references(
+            "See Table 1. Summary in (Table S3; 91.8%) and Table 1, 91% plus Tables S1–2.",
+            "table",
+            findings,
+            "main.docx",
+        )
+        self.assertEqual({"1", "S3", "S1", "S2"}, parsed)
+        self.assertNotIn("91", parsed)
+        self.assertNotIn("8", parsed)
+        self.assertEqual([], findings.items)
+
+    @unittest.skipUnless(HAS_PILLOW, PILLOW_REASON)
+    def test_author_year_legends_only_data_archive_and_no_toc_profile_passes(self) -> None:
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            main_body = (
+                _paragraph("We evaluate predictive utility across Figure 1 and Table S1.")
+                + _paragraph("References")
+                + _paragraph("Author A, Coauthor B (2024) Synthetic study. J Test 1:1-10.")
+                + _paragraph("Tables")
+                + _paragraph("Table 1. Summary metrics.")
+                + "<w:tbl><w:tr><w:tc>"
+                + _paragraph("0.936")
+                + "</w:tc></w:tr></w:tbl>"
+                + _paragraph("Figure legends")
+                + _paragraph("Figure 1. Standalone legend without an inline image.")
+            )
+            _write_body_docx(root / "main.docx", main_body)
+            _write_docx(
+                root / "si.docx",
+                body_text="Supporting notes reference Figure S1 and Table S1.",
+                figures=("S1",),
+                table_captions=("S1",),
+                bibliography_numbers=None,
+            )
+            with zipfile.ZipFile(root / "data.zip", "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("metrics.csv", "metric,value\nauc,0.936\n")
+
+            tiff_dir = root / "figures"
+            tiff_dir.mkdir()
+            buffer = io.BytesIO()
+            Image.new("RGB", (8, 4), (40, 120, 200)).save(root / "figures" / "Figure1.tif", format="TIFF", compression="tiff_lzw")
+            _ = buffer
+            _write_manifest(root)
+
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                exit_code = main(
+                    [
+                        "--bundle-root", str(root),
+                        "--main-docx", "main.docx",
+                        "--si-docx", "si.docx",
+                        "--data-archive", "data.zip",
+                        "--tiff-dir", "figures",
+                        "--no-toc",
+                        "--checksum-manifest", "checksums.sha256",
+                        "--citation-style", "author-year",
+                        "--figure-placement", "legends-only",
+                        "--si-tiff-policy", "embedded-only",
+                    ]
+                )
+            receipt = json.loads(stdout.getvalue())
+            self.assertEqual(2, exit_code)
+            self.assertEqual("PASS", receipt["structural_machine_audit"])
+            self.assertEqual("NOT_APPLICABLE", receipt["gates"]["toc"]["status"])
+            self.assertEqual("PASS", receipt["gates"]["workbook"]["status"])
+            self.assertEqual("PASS", receipt["gates"]["bibliography"]["status"])
+            self.assertEqual("PASS", receipt["gates"]["images"]["status"])
+            self.assertEqual("MISSING", receipt["gates"]["external_qa"]["status"])
+            self.assertEqual(
+                [{"gate": "external_qa", "code": "external_qa_missing"}],
+                receipt["unresolved_blockers"],
+            )
+
+    def test_profile_cli_flags_fail_closed_on_missing_or_conflicting_options(self) -> None:
+        base = [
+            "--bundle-root", ".",
+            "--main-docx", "main.docx",
+            "--si-docx", "si.docx",
+            "--tiff-dir", "figures",
+            "--checksum-manifest", "checksums.sha256",
+        ]
+        bad_cases = [
+            [*base, "--toc", "toc.tiff"],
+            [*base, "--no-toc"],
+            [*base, "--no-workbook", "--workbook", "s.xlsx", "--no-toc"],
+            [*base, "--no-workbook", "--data-archive", "d.zip", "--no-toc"],
+            [*base, "--no-workbook", "--toc", "t.tiff", "--no-toc"],
+        ]
+        for argv in bad_cases:
+            with self.subTest(argv=argv):
+                stdout = io.StringIO()
+                stderr = io.StringIO()
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    exit_code = main(argv)
+                receipt = json.loads(stdout.getvalue())
+                self.assertEqual(1, exit_code)
+                self.assertEqual("INVALID_INPUT", receipt["verdict"])
+                self.assertEqual("", stderr.getvalue())
 
 
 if __name__ == "__main__":

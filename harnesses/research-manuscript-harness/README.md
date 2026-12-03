@@ -123,11 +123,11 @@ Use $research-manuscript-harness to prepare one submission bundle from the lates
 
 ## Automated structural audit
 
-`scripts/audit_docx.py` remains the focused per-document/workbook helper. The bundle auditor below adds cross-package path, inventory, manifest, and external-receipt checks; neither tool replaces independent review.
+`scripts/audit_docx.py` remains the focused per-document/workbook helper (supporting `--body-only-double-spacing`, `--allow-structured-emphasis`, `--fail-on-word-comments`, `--fail-on-tracked-changes`, `--check-jargon`/`--fail-on-jargon`, and section word-count caps). The bundle auditor below adds cross-package path, inventory, manifest, and external-receipt checks; neither tool replaces independent review.
 
 `audit_submission_bundle.py` uses the Python standard library for DOCX/XLSX package, XML, JSON, path, SHA-256, citation, reference, and manifest checks. Pillow is its sole optional import; when relevant figure or graphical-TOC pixels cannot be inspected because Pillow is missing, the structural gate is `UNVERIFIED` and the command exits nonzero.
 
-After all artifacts, fresh PDFs, and the external QA receipt are final, generate the exact-coverage checksum manifest last and run:
+After all artifacts, fresh PDFs, and the external QA receipt are final, generate the exact-coverage checksum manifest last and run (substituting `--data-archive REL` or `--no-workbook`, `--no-toc`, and `--citation-style` / `--figure-placement` / `--si-tiff-policy` flags when matching a target journal profile):
 
 ```bash
 python scripts/audit_submission_bundle.py \
@@ -141,13 +141,13 @@ python scripts/audit_submission_bundle.py \
   --qa-receipt REL
 ```
 
-`--toc` is the journal's graphical TOC raster or a DOCX container with an embedded graphic; it is not a file list. `--checksum-manifest` is the sole complete bundle inventory. All configured paths must remain inside the bundle; symlinks, junctions, and escapes are rejected. The tool is read-only and emits one `aaalab.submission-bundle-audit/v1` JSON receipt to standard output.
+`--toc` is the journal's graphical TOC raster or a DOCX container with an embedded graphic (use `--no-toc` for journals without a graphical TOC); it is not a file list. `--checksum-manifest` is the sole complete bundle inventory. All configured paths must remain inside the bundle; symlinks, junctions, and escapes are rejected. The tool is read-only and emits one `aaalab.submission-bundle-audit/v1` JSON receipt to standard output.
 
 - Exit `0`: `structural_machine_audit` is `PASS`, external QA is `CURRENT_APPROVED`, `verdict` is `SUBMISSION_READY`, and `publication_eligibility` is `ELIGIBLE`.
 - Exit `1`: `structural_machine_audit` is `FAIL` or `UNVERIFIED`; `publication_eligibility` is `NOT_ELIGIBLE`.
 - Exit `2`: structural gates pass, but external QA is `MISSING`, `INVALID`, `STALE`, or `NOT_APPROVED`; `verdict` is `BLOCKED` and `publication_eligibility` is `NOT_ELIGIBLE`.
 
-The optional QA input uses schema `aaalab.external-qa/v1`. It requires reviewer `identity`, `role`, and `independence_basis`; a timezone-bearing `reviewed_at`; top-level `outcome: approved`; approved outcomes for `visual_readability`, `citation_semantics`, and `scientific_review`; no `unresolved_blockers`; and current hashes for the main DOCX, SI DOCX, workbook, graphical TOC, and every TIFF discovered under `--tiff-dir`. The machine does not authenticate the reviewer or prove scientific correctness.
+The optional QA input uses schema `aaalab.external-qa/v1`. It requires reviewer `identity`, `role`, and `independence_basis`; a timezone-bearing `reviewed_at`; top-level `outcome: approved`; approved outcomes for `visual_readability`, `citation_semantics`, and `scientific_review`; no `unresolved_blockers`; and current hashes for all active primary inputs (`main_docx`, `si_docx`, optional `workbook`/`data_archive` and graphical TOC, plus every TIFF discovered under `--tiff-dir`). The machine does not authenticate the reviewer or prove scientific correctness.
 
 The QA receipt is a regular bundle file and therefore belongs in the checksum manifest; it is not listed in or encoded into the graphical TOC. Store audit JSON and the final publication receipt outside the audited bundle to avoid circular hashes. See the authoritative workflow for exact schemas, output fields, manifest rules, guarded promotion, and status definitions.
 

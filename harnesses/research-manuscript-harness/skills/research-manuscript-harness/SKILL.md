@@ -159,9 +159,9 @@ Gate: figure/table/workbook dependencies agree, graphical-TOC replacement is rea
 
 ### Phase 6: Cover, formatting, and rendered derivatives
 
-Write a concise discovery-first cover letter centered on the research question, finding, strongest evidence, bounded significance, and journal fit. Exclude timelines, version histories, implementation narration, and technical changelogs.
+Write a concise 1-page discovery-first cover letter centered on the research question, finding, strongest evidence, bounded significance, and journal fit. Exclude timelines, version histories, implementation narration, technical changelogs, formatting/word-count compliance recitations, and unexplained database dumps.
 
-The DOCX format auditor checks the journal contract and approved object inventory, using `scripts/audit_docx.py` where its focused checks apply. Coverage includes preserved run/paragraph properties, fields, breaks, tables, pagination, and image geometry. It does not require every preimage table to remain; it requires every final keep/drop decision to be authorized, represented correctly, and recoverable.
+The DOCX format auditor checks the journal contract and approved object inventory, using `scripts/audit_docx.py` where its focused checks apply (`--body-only-double-spacing`, `--allow-structured-emphasis`, `--fail-on-word-comments`, `--fail-on-tracked-changes`, `--check-jargon`/`--fail-on-jargon`, and section word-count caps). Coverage includes preserved run/paragraph properties, fields, breaks, tables, pagination, and image geometry. It does not require every preimage table to remain; it requires every final keep/drop decision to be authorized, represented correctly, and recoverable.
 
 Render PDFs only after editable artifacts are final. Compare DOCX and PDF at final physical display size for pagination, tables, captions, equations, fonts, links, contrast, clipping, panel completeness, and distortion. Any later source edit invalidates its PDF.
 

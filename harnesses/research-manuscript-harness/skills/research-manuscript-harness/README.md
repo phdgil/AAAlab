@@ -54,6 +54,13 @@ python scripts/audit_submission_bundle.py \
   --qa-receipt <relative-external-qa.json>
 ```
 
+For journals with different packaging conventions, replace `--workbook` with
+`--data-archive <relative-archive.zip>` or `--no-workbook`, replace `--toc`
+with `--no-toc`, and pass `--citation-style author-year`,
+`--figure-placement legends-only`, or `--si-tiff-policy embedded-only` as
+required. Each optional/alternative declaration is explicit and fails closed
+with `INVALID_INPUT` when omitted or combined ambiguously.
+
 On PowerShell, use the same arguments on one line or replace each Bash `\`
 continuation with a PowerShell backtick.
 

@@ -112,7 +112,7 @@ Build an exact mapping from each captioned main/SI figure to the submitted figur
 
 ### 9. Complete cover and human facts
 
-Make the cover letter concise and discovery-first: research question, principal discovery, strongest evidence, bounded significance, and journal fit. Do not write a timeline, version history, implementation narrative, or technical changelog.
+Make the cover letter concise (typically 1 page) and discovery-first: research question, principal discovery, strongest evidence, bounded significance, and journal fit. Do not write a timeline, version history, implementation narrative, technical changelog, formatting/word-count compliance recitation, or unexplained database dump.
 
 Obtain human approval for names/order, affiliations, corresponding author, funding, COI, permissions, prior/submission status, and actual AI use/disclosure. Do not infer declarations.
 

@@ -16,6 +16,7 @@ required=(
   "$SKILL_ROOT/references/agents/qa-reviewer.md"
   "$SKILL_ROOT/scripts/audit_docx.py"
   "$SKILL_ROOT/scripts/audit_submission_bundle.py"
+  "$SKILL_ROOT/scripts/test_audit_docx.py"
   "$SKILL_ROOT/scripts/test_submission_bundle.py"
   "$SKILL_ROOT/scripts/test_submission_bundle_docx.py"
   "$SKILL_ROOT/scripts/test_submission_bundle_workbook.py"

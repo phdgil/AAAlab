@@ -23,7 +23,7 @@ Independently inspect the one authoritative submission bundle, including rendere
 - Require explicit, honest scope for full-fit/descriptive metrics, held-out estimates, positive-only recovery or concordance, and consistency checks. Block positive-only evidence presented as specificity or full external classification validation.
 - Verify main/SI method-result alignment, leakage controls, and the scientific rationale and detail needed for reproducibility. Do not accept software-development timelines, version dates, or release chronology as substitutes.
 - Block a claim that merely archiving documents makes the work reproducible. A reproducibility claim must be bounded by the actual availability and completeness of data, code, environment, parameters, and executable steps; otherwise disclose the limitation.
-- Verify the cover letter is concise, journal-specific, consistent with the evidence, and not a duplicate abstract. Verify SI is reader-focused without duplicating the main narrative.
+- Verify the cover letter is concise (typically 1 page), journal-specific, consistent with the evidence, free of formatting-compliance boasts (word counts, page limits) or opaque database dumps, and not a duplicate abstract. Verify SI is reader-focused without duplicating the main narrative or leaking editorial changelog phrases.
 
 ## Citation, table, figure, and workbook links
 
@@ -36,9 +36,9 @@ Independently inspect the one authoritative submission bundle, including rendere
 
 ## Bundle and image integrity
 
-- Require every journal- and workflow-required main/SI DOCX, rendered PDF, workbook, cover letter, graphical-TOC source/metadata and embedded image, TIFF directory, checksum manifest, structural audit receipt, and external-QA receipt to exist and describe the same current bundle.
-- Parse DOCX packages and compare document, workbook, image, PDF, and receipt hashes with a complete current manifest. Missing, extraneous, stale, unsafe, or internally linked-out artifacts block release.
-- Require exactly one actual RGB TIFF for every expected main-text, SI, and graphical-TOC image and no extras. Decode each TIFF and compare native pixel dimensions, aspect ratio, orientation, and RGB pixel content with the authoritative embedded image; names, thumbnails, metadata, or successful conversion logs are insufficient.
+- Require every journal- and workflow-required main/SI DOCX, rendered PDF, workbook or verified data archive (unless `--no-workbook`), cover letter, graphical-TOC source/metadata and embedded image (unless `--no-toc`), TIFF directory, checksum manifest, structural audit receipt, and external-QA receipt to exist and describe the same current bundle.
+- Parse DOCX packages and compare document, workbook/data archive, image, PDF, and receipt hashes with a complete current manifest. Missing, extraneous, stale, unsafe, or internally linked-out artifacts block release.
+- Require one actual RGB TIFF for every main-text figure caption (`--figure-placement inline` or `legends-only`), SI figure caption (unless `--si-tiff-policy embedded-only`), and graphical-TOC image (when used), with no extraneous TIFFs. Decode each TIFF and compare native pixel dimensions, aspect ratio, orientation, and RGB pixel content against embedded images where present; names, thumbnails, metadata, or successful conversion logs are insufficient.
 - Treat unavailable image-decoding support as unverified and blocking, not a skipped pass.
 - When Codex imagegen was requested, require evidence of the actual configured API/tool execution, the selected output hash, scientific and text/icon review, and the target journal's AI-image disclosure. Block fake generation, substituted placeholders, unverified icons or text, and claims of success after an API failure.
 
@@ -46,7 +46,7 @@ Independently inspect the one authoritative submission bundle, including rendere
 
 - Open every source image and TIFF and the corresponding current pages rendered from the final main/SI DOCX and PDF. Inspect at intended publication size or an equivalent recorded downscaled preview. Automated structural checks, source dimensions, package integrity, image hashes, and correct numbers do not establish readability.
 - Block an absent, unrun, stale, or hash-mismatched render/visual receipt. Re-run inspection after every change that can affect content, numbering, layout, embedding, fonts, or rendering.
-- Block clipped, truncated, undersized, low-contrast, or overlapping titles, annotations, data labels, axes, ticks, legends, colorbars, panel labels, and graphical-TOC text. Require source correction and regeneration rather than manual cropping.
+- Block clipped, truncated, undersized, low-contrast, or overlapping titles, annotations, data labels, axes, ticks, legends, colorbars, panel labels, and graphical-TOC text, as well as `-0` formatting artifacts, mismatched colorbar-to-cell units, or shrunk high-DPI canvases whose text collapses at print width. Require source correction and native print-scale regeneration rather than manual cropping or upscaling.
 - Verify each panel contains the intended categories and data, each panel label is unboxed and described, all comparison populations are precise, and final-size source and rendered appearances agree.
 - Verify target-journal formatting, including required plain-black text and line spacing, in the final rendered documents rather than source styles alone.
 

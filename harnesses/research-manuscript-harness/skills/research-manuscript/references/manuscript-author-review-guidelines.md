@@ -10,6 +10,7 @@ Apply these editorial and scientific rules together with `submission-bundle-work
 - Remove duplicated reasoning, vague claims, and sentences that do not advance the argument.
 - Use the narrowest claim supported by current immutable evidence. Never turn consistency, inspectability, association, or a constructed comparison into independent, mechanistic, causal, or clinical validation.
 - Give scientific rationale for consequential data, representation, cutoff, fold, candidate-selection, comparison, and external-source choices.
+- **One-Place Caveat Rule**: State each methodological or scope limitation crisply once where it first governs interpretation and synthesize its decision implication cleanly once in Discussion, rather than repeating identical disclaimer clauses across every paragraph.
 - Prefer precise phrases such as `pre-established`, `released`, `unchanged`, or `fixed before evaluation` when describing evaluation choices. Reserve “frozen data” for the workflow state that prohibits recomputation during figure rendering. Do not use `membership` when annotations can overlap.
 
 State these distinctions accurately whenever they apply:
@@ -81,10 +82,12 @@ Use placeholders or an unresolved-input register during drafting. Missing or unc
 - Integrate secondary category validation into the relevant category-validation subsection instead of creating a disconnected narrative.
 - Balance the abstract around the central final outcomes; do not let an auxiliary method dominate.
 - Keep a comparator that measures a different construct in SI when it would confuse the main claim, and explain the mismatch.
+- **Sub-Regime Domain Interpretation Gate**: For external, prospective, or multi-source evaluations, stratify model or score behavior across chemically or domain-coherent sub-regimes rather than reporting an unanalyzed pool of scores; state explicitly where the signal enriches or separates and where it hits structural blind spots.
 
 ## Discussion and Conclusions
 
 - Synthesize rather than replay Results.
+- **Operational Application Workflow Gate**: Provide a concrete, evidence-bounded application workflow showing how practitioners should use the metric or model in practice—including triage rules, applicability boundaries, when to abstain or escalate to orthogonal assays/models, and known failure modes.
 - Distinguish domain overlap from analytical specificity and source-overlap consistency from independent validation.
 - Interpret performance only within the documented positive/negative sampling and split regime.
 - Separate inspectability from mechanistic or causal explanation.
@@ -122,7 +125,8 @@ Use placeholders or an unresolved-input register during drafting. Missing or unc
 - Reconcile panel labels, captions, legends, numbering, text references, workbook values, and filenames after insertion, removal, or reordering.
 - Treat the journal's graphical TOC as a raster or DOCX container, never as the package file inventory. Replace it and, for a DOCX container, its authoritative embedded image; confirm the OOXML relationship renders the new graphic and no obsolete preview remains.
 - Map every captioned main/SI figure to exactly one required submission TIFF, with no missing or orphan figure identifier. Audit the configured graphical TOC separately; it is not implicitly a figure-TIFF entry. The checksum manifest, not the graphical TOC, is the complete bundle inventory.
-- Preserve native pixel dimensions and aspect ratio. Produce RGB/LZW TIFF when required without stretching, resampling, or treating a changed DPI tag as added resolution. Regenerate from the authoritative source if native pixels are insufficient at final size.
+- Preserve native pixel dimensions and aspect ratio. Produce RGB/LZW TIFF when required without stretching, resampling, or treating a changed DPI tag as added resolution. Regenerate from the authoritative source at final print dimensions (`figsize` directly at physical width and target DPI) rather than upscaling low-resolution plots or shrinking oversized canvases whose typography collapses below readable limits at print scale.
+- Check numeric annotations and colorbars for floating-point sign artifacts (such as `-0` instead of `0`) and confirm that colorbar ticks, units (such as fraction vs. percentage points), and in-cell labels match cleanly.
 
 ## Visual QA
 
@@ -139,7 +143,7 @@ Use placeholders or an unresolved-input register during drafting. Missing or unc
 - Preserve author paragraph/run styles and direct formatting, character styles, field codes, bookmarks, comments, tracked-change state, section/page/column breaks, and intentional blank paragraphs outside the approved edit.
 - Preserve table grid/cell properties, widths, header repetition, row splitting or `cantSplit`, `keep with next`, `keep lines together`, and intentional pagination.
 - Edit the smallest XML/text/relationship scope possible. Do not reconstruct the document from extracted plain text.
-- Accept/reject changes, remove comments, flatten fields, or normalize styles only when explicitly authorized.
+- Accept/reject changes, remove comments, flatten fields, or normalize styles only when explicitly authorized; run automated checks for lingering native Word comments (`word/comments.xml`), OOXML tracked changes (`w:ins`/`w:del`), and workflow/changelog leakage phrases (such as `"Moved from the main text..."`) before submission.
 - When normalization is authorized, name the exact target styles/properties and compare all non-target XML properties before and after.
 - Apply the journal's actual format. In the absence of a supplied requirement, report formatting as unresolved rather than imposing a project-specific template.
 - Verify actual DOCX table objects against the approved final inventory. Captions do not prove that tables exist; removed tables are acceptable only when their recorded authorized disposition and retained data are verified.
@@ -147,8 +151,9 @@ Use placeholders or an unresolved-input register during drafting. Missing or unc
 ## Cover letter
 
 - Lead with the research question and principal discovery, then the strongest evidence, bounded significance, and journal fit.
-- Keep it concise and reader-facing.
+- Keep it concise (typically 1 page) and reader-facing.
 - Include declarations only when required and human-confirmed.
+- Never recite administrative compliance metrics (such as word counts, page limits, display-item counts, or formatting-checklist tallies) or dump unexplained database/metric lists that obscure the scientific takeaway for an editor.
 - Do not use the cover letter as a project timeline, version history, implementation log, technical changelog, or exhaustive methods appendix.
 
 ## Final checklist

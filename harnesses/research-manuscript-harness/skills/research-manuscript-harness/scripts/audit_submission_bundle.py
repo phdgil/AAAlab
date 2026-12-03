@@ -54,7 +54,28 @@ TABLE_CAPTION_RE = re.compile(
     r"^\s*(?:supplementary\s+)?table[\s_.-]*(S?\s*\d+)\s*(?:[.:|–—-]|$)",
     re.IGNORECASE,
 )
-BIBLIOGRAPHY_ENTRY_RE = re.compile(r"^\s*(?:\[(\d+)\]|(\d+)[.)])\s*")
+BIBLIOGRAPHY_ENTRY_RE = re.compile(r"^\s*(?:\[([1-9]\d*)\]\s*|([1-9]\d*)[.)](?:\s+|$))")
+POST_BIBLIOGRAPHY_HEADINGS = frozenset(
+    {
+        "tables",
+        "table",
+        "figure legends",
+        "figure captions",
+        "figures",
+        "supporting information",
+        "supplementary information",
+        "acknowledgements",
+        "acknowledgments",
+        "funding",
+        "conflict of interest",
+        "conflicts of interest",
+        "competing interests",
+        "author contributions",
+        "ethics declarations",
+        "data availability",
+        "appendix",
+    }
+)
 CITATION_GRAMMAR_RE = re.compile(
     r"\d+(?:\s*[-–—]\s*\d+)?(?:\s*[,;]\s*\d+(?:\s*[-–—]\s*\d+)?)*"
 )
@@ -68,11 +89,15 @@ class BundleConfig:
     bundle_root: Path
     main_docx: str
     si_docx: str
-    workbook: str
-    tiff_dir: str
-    toc: str
-    checksum_manifest: str
+    workbook: str | None = None
+    tiff_dir: str = ""
+    toc: str | None = None
+    checksum_manifest: str = ""
     qa_receipt: str | None = None
+    data_archive: str | None = None
+    citation_style: str = "numeric"
+    figure_placement: str = "inline"
+    si_tiff_policy: str = "required"
 
 
 class FindingLog:
@@ -636,7 +661,7 @@ def _label_references(
     else:
         leader = r"tables?"
     phrase = re.compile(
-        rf"\b{leader}\s+(S?\s*\d+(?:[A-Za-z])?(?:\s*(?:,|;|&|and|to|[-–—])\s*S?\s*\d+(?:[A-Za-z])?)*)",
+        rf"\b{leader}\s+(S?\s*\d+(?:[A-Za-z])?(?!(?:\.\d|\d|%))(?:\s*(?:,|&|and|to|[-–—])\s*S?\s*\d+(?:[A-Za-z])?(?!(?:\.\d|\d|%)))*)",
         re.IGNORECASE,
     )
     references: set[str] = set()
@@ -717,11 +742,56 @@ def _associate_caption_images(blocks: list[dict[str, Any]], caption_index: int) 
     return associated
 
 
-def _parse_docx(path: Path, relative_path: str, kind: str, findings: FindingLog) -> dict[str, Any]:
+def _walk_body_paragraphs(body: ET.Element) -> list[tuple[ET.Element, bool]]:
+    """Return body paragraphs in document order paired with an in-table flag."""
+    items: list[tuple[ET.Element, bool]] = []
+
+    def visit(element: ET.Element, in_table: bool) -> None:
+        next_in_table = in_table or element.tag == f"{{{W_NS}}}tbl"
+        if element.tag == f"{{{W_NS}}}p":
+            items.append((element, in_table))
+        for child in element:
+            visit(child, next_in_table)
+
+    for child in body:
+        visit(child, False)
+    return items
+
+
+def _is_post_bibliography_boundary(block: dict[str, Any]) -> bool:
+    """Return True once trailing tables, headings, or captions begin after References."""
+    if block.get("in_table"):
+        return True
+    text = block["text"].strip()
+    if not text:
+        return False
+    if _caption_label(FIGURE_CAPTION_RE, text) is not None:
+        return True
+    if _caption_label(TABLE_CAPTION_RE, text) is not None:
+        return True
+    if text.casefold() in POST_BIBLIOGRAPHY_HEADINGS:
+        return True
+    style = (block.get("style") or "").strip().casefold()
+    if re.match(r"^(?:heading|title|subtitle)\b", style) and not BIBLIOGRAPHY_ENTRY_RE.match(text):
+        return True
+    return False
+
+
+def _parse_docx(
+    path: Path,
+    relative_path: str,
+    kind: str,
+    findings: FindingLog,
+    *,
+    citation_style: str = "numeric",
+    figure_placement: str = "inline",
+) -> dict[str, Any]:
     result: dict[str, Any] = {
         "path": relative_path,
         "kind": kind,
+        "citation_style": citation_style,
         "bibliography_numbers": [],
+        "bibliography_entry_count": 0,
         "citations": set(),
         "figure_captions": [],
         "table_captions": [],
@@ -750,7 +820,7 @@ def _parse_docx(path: Path, relative_path: str, kind: str, findings: FindingLog)
                 return result
             blocks: list[dict[str, Any]] = []
             image_counter = 0
-            for paragraph in body.iter(f"{{{W_NS}}}p"):
+            for paragraph, in_table in _walk_body_paragraphs(body):
                 block_images: list[dict[str, Any]] = []
                 for blip, extent in _owned_image_occurrences(
                     paragraph,
@@ -828,11 +898,14 @@ def _parse_docx(path: Path, relative_path: str, kind: str, findings: FindingLog)
                 num_element = paragraph.find(
                     f"./{{{W_NS}}}pPr/{{{W_NS}}}numPr/{{{W_NS}}}numId"
                 )
+                style_element = paragraph.find(f"./{{{W_NS}}}pPr/{{{W_NS}}}pStyle")
                 blocks.append(
                     {
                         "text": _paragraph_text(paragraph),
                         "images": block_images,
                         "num_id": num_element.get(f"{{{W_NS}}}val") if num_element is not None else None,
+                        "in_table": in_table,
+                        "style": style_element.get(f"{{{W_NS}}}val") if style_element is not None else None,
                     }
                 )
     except (zipfile.BadZipFile, OSError):
@@ -847,90 +920,121 @@ def _parse_docx(path: Path, relative_path: str, kind: str, findings: FindingLog)
 
     heading_index: int | None = None
     for index, block in enumerate(blocks):
-        if block["text"].strip().casefold() in {"references", "bibliography"}:
+        if not block["in_table"] and block["text"].strip().casefold() in {"references", "bibliography"}:
             heading_index = index
             break
 
     bibliography_entry_indexes: set[int] = set()
-    if heading_index is not None:
-        literal_numbers: list[int] = []
-        automatic_entries = 0
-        for index, block in enumerate(blocks[heading_index + 1 :], start=heading_index + 1):
-            match = BIBLIOGRAPHY_ENTRY_RE.match(block["text"])
-            if match:
-                bibliography_entry_indexes.add(index)
-                literal_numbers.append(int(match.group(1) or match.group(2)))
-            elif block["num_id"] and block["text"].strip():
-                bibliography_entry_indexes.add(index)
-                automatic_entries += 1
-        if literal_numbers:
-            result["bibliography_numbers"] = literal_numbers
-        if automatic_entries:
+    if citation_style == "author-year":
+        entry_count = 0
+        if heading_index is not None:
+            for index, block in enumerate(blocks[heading_index + 1 :], start=heading_index + 1):
+                if _is_post_bibliography_boundary(block):
+                    break
+                if block["text"].strip():
+                    bibliography_entry_indexes.add(index)
+                    entry_count += 1
+            result["bibliography_entry_count"] = entry_count
+            if not entry_count:
+                findings.add(
+                    "bibliography",
+                    "blocker",
+                    "empty_bibliography",
+                    "A bibliography heading exists but no entries were found.",
+                    path=relative_path,
+                )
+        elif kind == "main":
             findings.add(
                 "bibliography",
-                "unverified",
-                "automatic_bibliography_numbering_unresolved",
-                "Word-generated bibliography labels were not resolved from numbering definitions and overrides.",
+                "warning",
+                "bibliography_heading_missing",
+                "No References or Bibliography heading was detected.",
                 path=relative_path,
-                details={"entry_count": automatic_entries},
             )
-        elif not literal_numbers:
+    else:
+        if heading_index is not None:
+            literal_numbers: list[int] = []
+            automatic_entries = 0
+            for index, block in enumerate(blocks[heading_index + 1 :], start=heading_index + 1):
+                if _is_post_bibliography_boundary(block):
+                    break
+                match = BIBLIOGRAPHY_ENTRY_RE.match(block["text"])
+                if match:
+                    bibliography_entry_indexes.add(index)
+                    literal_numbers.append(int(match.group(1) or match.group(2)))
+                elif block["num_id"] and block["text"].strip():
+                    bibliography_entry_indexes.add(index)
+                    automatic_entries += 1
+            if literal_numbers:
+                result["bibliography_numbers"] = literal_numbers
+                result["bibliography_entry_count"] = len(literal_numbers)
+            if automatic_entries:
+                result["bibliography_entry_count"] += automatic_entries
+                findings.add(
+                    "bibliography",
+                    "unverified",
+                    "automatic_bibliography_numbering_unresolved",
+                    "Word-generated bibliography labels were not resolved from numbering definitions and overrides.",
+                    path=relative_path,
+                    details={"entry_count": automatic_entries},
+                )
+            elif not literal_numbers:
+                findings.add(
+                    "bibliography",
+                    "blocker",
+                    "empty_numeric_bibliography",
+                    "A bibliography heading exists but no numeric entries were found.",
+                    path=relative_path,
+                )
+
+        for index, block in enumerate(blocks, start=1):
+            if index - 1 in bibliography_entry_indexes:
+                continue
+            result["citations"].update(
+                _numeric_citations(block["text"], relative_path, index, findings)
+            )
+
+        if heading_index is None and result["citations"]:
+            # Resolution can still succeed against the main document bibliography,
+            # which is common for a separate Supporting Information document.
             findings.add(
                 "bibliography",
-                "blocker",
-                "empty_numeric_bibliography",
-                "A bibliography heading exists but no numeric entries were found.",
+                "warning",
+                "local_bibliography_absent",
+                "Numeric citations will be resolved against the main-document bibliography.",
+                path=relative_path,
+            )
+        elif heading_index is None and kind == "main":
+            findings.add(
+                "bibliography",
+                "warning",
+                "numeric_bibliography_not_detected",
+                "No numeric bibliography was detected; author-date citation semantics are outside this audit.",
                 path=relative_path,
             )
 
-    for index, block in enumerate(blocks, start=1):
-        if index - 1 in bibliography_entry_indexes:
-            continue
-        result["citations"].update(
-            _numeric_citations(block["text"], relative_path, index, findings)
-        )
-
-    if heading_index is None and result["citations"]:
-        # Resolution can still succeed against the main document bibliography,
-        # which is common for a separate Supporting Information document.
-        findings.add(
-            "bibliography",
-            "warning",
-            "local_bibliography_absent",
-            "Numeric citations will be resolved against the main-document bibliography.",
-            path=relative_path,
-        )
-    elif heading_index is None and kind == "main":
-        findings.add(
-            "bibliography",
-            "warning",
-            "numeric_bibliography_not_detected",
-            "No numeric bibliography was detected; author-date citation semantics are outside this audit.",
-            path=relative_path,
-        )
-
-    numbers = result["bibliography_numbers"]
-    if numbers:
-        duplicates = sorted({number for number in numbers if numbers.count(number) > 1})
-        if duplicates:
-            findings.add(
-                "bibliography",
-                "blocker",
-                "duplicate_bibliography_number",
-                "Bibliography entry numbers are duplicated.",
-                path=relative_path,
-                details={"numbers": duplicates},
-            )
-        expected = list(range(1, len(numbers) + 1))
-        if numbers != expected:
-            findings.add(
-                "bibliography",
-                "blocker",
-                "bibliography_noncontiguous",
-                "Bibliography numbers are not the ordered contiguous sequence 1..N.",
-                path=relative_path,
-                details={"observed": numbers, "expected": expected},
-            )
+        numbers = result["bibliography_numbers"]
+        if numbers:
+            duplicates = sorted({number for number in numbers if numbers.count(number) > 1})
+            if duplicates:
+                findings.add(
+                    "bibliography",
+                    "blocker",
+                    "duplicate_bibliography_number",
+                    "Bibliography entry numbers are duplicated.",
+                    path=relative_path,
+                    details={"numbers": duplicates},
+                )
+            expected = list(range(1, len(numbers) + 1))
+            if numbers != expected:
+                findings.add(
+                    "bibliography",
+                    "blocker",
+                    "bibliography_noncontiguous",
+                    "Bibliography numbers are not the ordered contiguous sequence 1..N.",
+                    path=relative_path,
+                    details={"observed": numbers, "expected": expected},
+                )
 
     for index, block in enumerate(blocks):
         figure_label = _caption_label(FIGURE_CAPTION_RE, block["text"])
@@ -941,9 +1045,10 @@ def _parse_docx(path: Path, relative_path: str, kind: str, findings: FindingLog)
                 "id": figure_label,
                 "block_index": index + 1,
                 "images": associated,
+                "doc_kind": kind,
             }
             result["figure_captions"].append(caption)
-            if not associated:
+            if not associated and not (kind == "main" and figure_placement == "legends-only"):
                 findings.add(
                     "figure_table_references",
                     "blocker",
@@ -1561,14 +1666,210 @@ def _discover_tiffs(
     return by_identifier, sorted(relative_paths)
 
 
+def _decode_docx_embedded_image(
+    image_cls: Any,
+    embedded: dict[str, Any],
+    identifier: str,
+    finding_path: str | None,
+    findings: FindingLog,
+) -> dict[str, Any] | None:
+    try:
+        with image_cls.open(io.BytesIO(embedded["blob"])) as docx_image:
+            docx_image.load()
+            docx_format = (docx_image.format or "").upper()
+            docx_mode = docx_image.mode
+            docx_size = tuple(docx_image.size)
+            docx_frames = int(getattr(docx_image, "n_frames", 1))
+            docx_native_pixels = hashlib.sha256(docx_image.tobytes()).hexdigest()
+            alpha_extrema: tuple[int, int] | None = None
+            if "A" in docx_image.getbands() or "transparency" in docx_image.info:
+                rgba_image = docx_image.convert("RGBA")
+                alpha_extrema = tuple(rgba_image.getchannel("A").getextrema())
+            else:
+                rgba_image = None
+            if alpha_extrema is not None and alpha_extrema[0] < 255:
+                white_page = image_cls.new("RGBA", docx_size, (255, 255, 255, 255))
+                canonical_docx = image_cls.alpha_composite(
+                    white_page, rgba_image
+                ).convert("RGB")
+                docx_conversion = "white_page_alpha_composite"
+            else:
+                canonical_docx = docx_image.convert("RGB")
+                docx_conversion = {
+                    "RGB": "identity_rgb",
+                    "RGBA": "drop_opaque_alpha",
+                    "L": "grayscale_to_rgb",
+                    "LA": "grayscale_alpha_to_rgb",
+                    "P": "palette_to_rgb",
+                    "1": "bilevel_to_rgb",
+                }.get(docx_mode, "unsupported_mode_to_rgb")
+            docx_canonical_pixels = hashlib.sha256(
+                canonical_docx.tobytes()
+            ).hexdigest()
+    except Exception as exc:  # Pillow exposes format-specific exception classes.
+        findings.add(
+            "images",
+            "blocker",
+            "unreadable_raster_image",
+            "A corresponding DOCX or TIFF raster could not be decoded by Pillow.",
+            path=finding_path,
+            details={"figure_id": identifier, "error_type": type(exc).__name__},
+        )
+        return None
+
+    if docx_mode not in {"1", "L", "LA", "P", "RGB", "RGBA"}:
+        findings.add(
+            "images",
+            "blocker",
+            "unsupported_docx_image_mode",
+            "A DOCX image mode has no declared canonical RGB conversion policy.",
+            path=finding_path,
+            details={"figure_id": identifier, "docx_mode": docx_mode},
+        )
+    if alpha_extrema is not None and alpha_extrema[0] < 255:
+        findings.add(
+            "images",
+            "warning",
+            "docx_alpha_composited_on_white",
+            "A nonopaque DOCX image was composited onto a declared white page before RGB pixel comparison.",
+            path=finding_path,
+            details={
+                "figure_id": identifier,
+                "alpha_extrema": list(alpha_extrema),
+                "background_rgb": [255, 255, 255],
+                "resampling": "none",
+            },
+        )
+    if docx_frames != 1:
+        findings.add(
+            "images",
+            "blocker",
+            "multi_frame_figure_image",
+            "Corresponding figure images must be single-frame rasters.",
+            path=finding_path,
+            details={"figure_id": identifier, "docx_frames": docx_frames, "tiff_frames": 1},
+        )
+    if docx_size[1]:
+        docx_aspect = docx_size[0] / docx_size[1]
+        extent = embedded.get("extent_emu")
+        if extent and extent[0] > 0 and extent[1] > 0:
+            display_aspect = extent[0] / extent[1]
+            if abs(display_aspect - docx_aspect) / max(display_aspect, docx_aspect) > 0.01:
+                findings.add(
+                    "images",
+                    "blocker",
+                    "docx_display_aspect_mismatch",
+                    "A DOCX drawing extent stretches its embedded image by more than one percent.",
+                    details={"figure_id": identifier},
+                )
+        else:
+            findings.add(
+                "images",
+                "unverified",
+                "docx_display_extent_unavailable",
+                "A DOCX image has no usable drawing extent, so displayed aspect ratio was not verified.",
+                details={"figure_id": identifier},
+            )
+    return {
+        "format": docx_format,
+        "mode": docx_mode,
+        "size": docx_size,
+        "frames": docx_frames,
+        "native_pixels": docx_native_pixels,
+        "canonical_pixels": docx_canonical_pixels,
+        "conversion": docx_conversion,
+        "alpha_extrema": alpha_extrema,
+    }
+
+
+def _decode_standalone_tiff(
+    image_cls: Any,
+    tiff_path: Path,
+    identifier: str,
+    tiff_relative: str,
+    findings: FindingLog,
+) -> dict[str, Any] | None:
+    try:
+        with image_cls.open(tiff_path) as tiff_image:
+            tiff_image.load()
+            tiff_format = (tiff_image.format or "").upper()
+            tiff_mode = tiff_image.mode
+            tiff_size = tuple(tiff_image.size)
+            tiff_frames = int(getattr(tiff_image, "n_frames", 1))
+            tiff_native_pixels = hashlib.sha256(tiff_image.tobytes()).hexdigest()
+            tiff_canonical_pixels = hashlib.sha256(
+                tiff_image.convert("RGB").tobytes()
+            ).hexdigest()
+    except Exception as exc:  # Pillow exposes format-specific exception classes.
+        findings.add(
+            "images",
+            "blocker",
+            "unreadable_raster_image",
+            "A corresponding DOCX or TIFF raster could not be decoded by Pillow.",
+            path=tiff_relative,
+            details={"figure_id": identifier, "error_type": type(exc).__name__},
+        )
+        return None
+
+    if tiff_format not in {"TIFF", "TIF"}:
+        findings.add(
+            "images",
+            "blocker",
+            "tiff_format_mismatch",
+            "A .tif or .tiff file does not decode as TIFF.",
+            path=tiff_relative,
+            details={"figure_id": identifier, "decoded_format": tiff_format},
+        )
+    if tiff_mode != "RGB":
+        findings.add(
+            "images",
+            "blocker",
+            "non_rgb_native_tiff",
+            "A corresponding TIFF must contain native RGB pixels.",
+            path=tiff_relative,
+            details={"figure_id": identifier, "tiff_mode": tiff_mode},
+        )
+    if tiff_frames != 1:
+        findings.add(
+            "images",
+            "blocker",
+            "multi_frame_figure_image",
+            "Corresponding figure images must be single-frame rasters.",
+            path=tiff_relative,
+            details={"figure_id": identifier, "docx_frames": 1, "tiff_frames": tiff_frames},
+        )
+    return {
+        "format": tiff_format,
+        "mode": tiff_mode,
+        "size": tiff_size,
+        "frames": tiff_frames,
+        "native_pixels": tiff_native_pixels,
+        "canonical_pixels": tiff_canonical_pixels,
+    }
+
+
 def _check_images(
     captions: list[dict[str, Any]],
     tiffs_by_identifier: dict[str, Path],
     root: Path,
     findings: FindingLog,
+    *,
+    figure_placement: str = "inline",
+    si_tiff_policy: str = "required",
 ) -> list[dict[str, Any]]:
-    expected_ids = {caption["id"] for caption in captions}
-    for identifier in sorted(expected_ids - set(tiffs_by_identifier)):
+    def _caption_doc_kind(caption: dict[str, Any]) -> str:
+        return str(
+            caption.get("doc_kind")
+            or ("si" if str(caption["id"]).upper().startswith("S") else "main")
+        )
+
+    known_caption_ids = {caption["id"] for caption in captions}
+    required_tiff_ids = {
+        caption["id"]
+        for caption in captions
+        if not (si_tiff_policy == "embedded-only" and _caption_doc_kind(caption) == "si")
+    }
+    for identifier in sorted(required_tiff_ids - set(tiffs_by_identifier)):
         findings.add(
             "images",
             "blocker",
@@ -1576,7 +1877,7 @@ def _check_images(
             "A captioned figure has no corresponding TIFF file.",
             details={"figure_id": identifier},
         )
-    for identifier in sorted(set(tiffs_by_identifier) - expected_ids):
+    for identifier in sorted(set(tiffs_by_identifier) - known_caption_ids):
         findings.add(
             "images",
             "blocker",
@@ -1603,9 +1904,81 @@ def _check_images(
     image_receipts: list[dict[str, Any]] = []
     for caption in captions:
         identifier = caption["id"]
+        doc_kind = _caption_doc_kind(caption)
         tiff_path = tiffs_by_identifier.get(identifier)
         images = caption["images"]
-        if tiff_path is None or not images:
+        if doc_kind == "main" and figure_placement == "legends-only" and not images:
+            if tiff_path is None:
+                continue
+            tiff_relative = tiff_path.relative_to(root).as_posix()
+            tiff_info = _decode_standalone_tiff(Image, tiff_path, identifier, tiff_relative, findings)
+            if tiff_info is None:
+                continue
+            image_receipts.append(
+                {
+                    "figure_id": identifier,
+                    "verification_mode": "standalone_tiff_legends_only",
+                    "docx_occurrence": None,
+                    "docx_member": None,
+                    "docx_encoded_sha256": None,
+                    "docx_format": None,
+                    "docx_mode": None,
+                    "docx_native_pixel_sha256": None,
+                    "tiff_path": tiff_relative,
+                    "tiff_sha256": _sha256_file(tiff_path),
+                    "tiff_format": tiff_info["format"],
+                    "tiff_mode": tiff_info["mode"],
+                    "tiff_native_pixel_sha256": tiff_info["native_pixels"],
+                    "native_pixels": list(tiff_info["size"]),
+                    "canonical_rgb_pixel_sha256": tiff_info["canonical_pixels"],
+                    "pixel_sha256": tiff_info["canonical_pixels"],
+                    "canonical_pixels_match": None,
+                }
+            )
+            continue
+
+        if tiff_path is None:
+            if not (doc_kind == "si" and si_tiff_policy == "embedded-only"):
+                continue
+            if not images:
+                continue
+            if len(images) != 1:
+                findings.add(
+                    "images",
+                    "blocker",
+                    "ambiguous_docx_image_association",
+                    "A figure caption is associated with multiple DOCX images, so one image cannot be verified safely.",
+                    details={"figure_id": identifier, "image_count": len(images)},
+                )
+                continue
+            embedded = images[0]
+            docx_info = _decode_docx_embedded_image(Image, embedded, identifier, None, findings)
+            if docx_info is None:
+                continue
+            image_receipts.append(
+                {
+                    "figure_id": identifier,
+                    "verification_mode": "embedded_only",
+                    "docx_occurrence": embedded["occurrence"],
+                    "docx_member": embedded["member"],
+                    "docx_encoded_sha256": embedded["encoded_sha256"],
+                    "docx_format": docx_info["format"],
+                    "docx_mode": docx_info["mode"],
+                    "docx_native_pixel_sha256": docx_info["native_pixels"],
+                    "tiff_path": None,
+                    "tiff_sha256": None,
+                    "tiff_format": None,
+                    "tiff_mode": None,
+                    "tiff_native_pixel_sha256": None,
+                    "native_pixels": list(docx_info["size"]),
+                    "canonical_rgb_pixel_sha256": docx_info["canonical_pixels"],
+                    "pixel_sha256": docx_info["canonical_pixels"],
+                    "canonical_pixels_match": None,
+                }
+            )
+            continue
+
+        if not images:
             continue
         if len(images) != 1:
             findings.add(
@@ -1618,110 +1991,12 @@ def _check_images(
             continue
         embedded = images[0]
         tiff_relative = tiff_path.relative_to(root).as_posix()
-        try:
-            with Image.open(io.BytesIO(embedded["blob"])) as docx_image:
-                docx_image.load()
-                docx_format = (docx_image.format or "").upper()
-                docx_mode = docx_image.mode
-                docx_size = tuple(docx_image.size)
-                docx_frames = int(getattr(docx_image, "n_frames", 1))
-                docx_native_pixels = hashlib.sha256(docx_image.tobytes()).hexdigest()
-                alpha_extrema: tuple[int, int] | None = None
-                if "A" in docx_image.getbands() or "transparency" in docx_image.info:
-                    rgba_image = docx_image.convert("RGBA")
-                    alpha_extrema = tuple(rgba_image.getchannel("A").getextrema())
-                else:
-                    rgba_image = None
-                if alpha_extrema is not None and alpha_extrema[0] < 255:
-                    white_page = Image.new("RGBA", docx_size, (255, 255, 255, 255))
-                    canonical_docx = Image.alpha_composite(
-                        white_page, rgba_image
-                    ).convert("RGB")
-                    docx_conversion = "white_page_alpha_composite"
-                else:
-                    canonical_docx = docx_image.convert("RGB")
-                    docx_conversion = {
-                        "RGB": "identity_rgb",
-                        "RGBA": "drop_opaque_alpha",
-                        "L": "grayscale_to_rgb",
-                        "LA": "grayscale_alpha_to_rgb",
-                        "P": "palette_to_rgb",
-                        "1": "bilevel_to_rgb",
-                    }.get(docx_mode, "unsupported_mode_to_rgb")
-                docx_canonical_pixels = hashlib.sha256(
-                    canonical_docx.tobytes()
-                ).hexdigest()
-            with Image.open(tiff_path) as tiff_image:
-                tiff_image.load()
-                tiff_format = (tiff_image.format or "").upper()
-                tiff_mode = tiff_image.mode
-                tiff_size = tuple(tiff_image.size)
-                tiff_frames = int(getattr(tiff_image, "n_frames", 1))
-                tiff_native_pixels = hashlib.sha256(tiff_image.tobytes()).hexdigest()
-                tiff_canonical_pixels = hashlib.sha256(
-                    tiff_image.convert("RGB").tobytes()
-                ).hexdigest()
-        except Exception as exc:  # Pillow exposes format-specific exception classes.
-            findings.add(
-                "images",
-                "blocker",
-                "unreadable_raster_image",
-                "A corresponding DOCX or TIFF raster could not be decoded by Pillow.",
-                path=tiff_relative,
-                details={"figure_id": identifier, "error_type": type(exc).__name__},
-            )
+        docx_info = _decode_docx_embedded_image(Image, embedded, identifier, tiff_relative, findings)
+        tiff_info = _decode_standalone_tiff(Image, tiff_path, identifier, tiff_relative, findings)
+        if docx_info is None or tiff_info is None:
             continue
-
-        if tiff_format not in {"TIFF", "TIF"}:
-            findings.add(
-                "images",
-                "blocker",
-                "tiff_format_mismatch",
-                "A .tif or .tiff file does not decode as TIFF.",
-                path=tiff_relative,
-                details={"figure_id": identifier, "decoded_format": tiff_format},
-            )
-        if docx_mode not in {"1", "L", "LA", "P", "RGB", "RGBA"}:
-            findings.add(
-                "images",
-                "blocker",
-                "unsupported_docx_image_mode",
-                "A DOCX image mode has no declared canonical RGB conversion policy.",
-                path=tiff_relative,
-                details={"figure_id": identifier, "docx_mode": docx_mode},
-            )
-        if alpha_extrema is not None and alpha_extrema[0] < 255:
-            findings.add(
-                "images",
-                "warning",
-                "docx_alpha_composited_on_white",
-                "A nonopaque DOCX image was composited onto a declared white page before RGB pixel comparison.",
-                path=tiff_relative,
-                details={
-                    "figure_id": identifier,
-                    "alpha_extrema": list(alpha_extrema),
-                    "background_rgb": [255, 255, 255],
-                    "resampling": "none",
-                },
-            )
-        if tiff_mode != "RGB":
-            findings.add(
-                "images",
-                "blocker",
-                "non_rgb_native_tiff",
-                "A corresponding TIFF must contain native RGB pixels.",
-                path=tiff_relative,
-                details={"figure_id": identifier, "tiff_mode": tiff_mode},
-            )
-        if docx_frames != 1 or tiff_frames != 1:
-            findings.add(
-                "images",
-                "blocker",
-                "multi_frame_figure_image",
-                "Corresponding figure images must be single-frame rasters.",
-                path=tiff_relative,
-                details={"figure_id": identifier, "docx_frames": docx_frames, "tiff_frames": tiff_frames},
-            )
+        docx_size = docx_info["size"]
+        tiff_size = tiff_info["size"]
         if docx_size != tiff_size:
             findings.add(
                 "images",
@@ -1743,26 +2018,7 @@ def _check_images(
                     path=tiff_relative,
                     details={"figure_id": identifier},
                 )
-            extent = embedded.get("extent_emu")
-            if extent and extent[0] > 0 and extent[1] > 0:
-                display_aspect = extent[0] / extent[1]
-                if abs(display_aspect - docx_aspect) / max(display_aspect, docx_aspect) > 0.01:
-                    findings.add(
-                        "images",
-                        "blocker",
-                        "docx_display_aspect_mismatch",
-                        "A DOCX drawing extent stretches its embedded image by more than one percent.",
-                        details={"figure_id": identifier},
-                    )
-            else:
-                findings.add(
-                    "images",
-                    "unverified",
-                    "docx_display_extent_unavailable",
-                    "A DOCX image has no usable drawing extent, so displayed aspect ratio was not verified.",
-                    details={"figure_id": identifier},
-                )
-        if docx_canonical_pixels != tiff_canonical_pixels:
+        if docx_info["canonical_pixels"] != tiff_info["canonical_pixels"]:
             findings.add(
                 "images",
                 "blocker",
@@ -1771,9 +2027,9 @@ def _check_images(
                 path=tiff_relative,
                 details={
                     "figure_id": identifier,
-                    "docx_conversion": docx_conversion,
+                    "docx_conversion": docx_info["conversion"],
                     "background_rgb": [255, 255, 255]
-                    if docx_conversion == "white_page_alpha_composite"
+                    if docx_info["conversion"] == "white_page_alpha_composite"
                     else None,
                     "resampling": "none",
                 },
@@ -1784,34 +2040,80 @@ def _check_images(
                 "docx_occurrence": embedded["occurrence"],
                 "docx_member": embedded["member"],
                 "docx_encoded_sha256": embedded["encoded_sha256"],
-                "docx_format": docx_format,
-                "docx_mode": docx_mode,
-                "docx_native_pixel_sha256": docx_native_pixels,
+                "docx_format": docx_info["format"],
+                "docx_mode": docx_info["mode"],
+                "docx_native_pixel_sha256": docx_info["native_pixels"],
                 "tiff_path": tiff_relative,
                 "tiff_sha256": _sha256_file(tiff_path),
-                "tiff_format": tiff_format,
-                "tiff_mode": tiff_mode,
-                "tiff_native_pixel_sha256": tiff_native_pixels,
+                "tiff_format": tiff_info["format"],
+                "tiff_mode": tiff_info["mode"],
+                "tiff_native_pixel_sha256": tiff_info["native_pixels"],
                 "native_pixels": list(docx_size),
-                "canonical_rgb_pixel_sha256": docx_canonical_pixels,
-                "pixel_sha256": docx_canonical_pixels,
+                "canonical_rgb_pixel_sha256": docx_info["canonical_pixels"],
+                "pixel_sha256": docx_info["canonical_pixels"],
                 "canonicalization": {
-                    "docx_conversion": docx_conversion,
+                    "docx_conversion": docx_info["conversion"],
                     "target_mode": "RGB",
-                    "source_alpha_extrema": list(alpha_extrema)
-                    if alpha_extrema is not None
+                    "source_alpha_extrema": list(docx_info["alpha_extrema"])
+                    if docx_info["alpha_extrema"] is not None
                     else None,
                     "background_rgb": [255, 255, 255]
-                    if docx_conversion == "white_page_alpha_composite"
+                    if docx_info["conversion"] == "white_page_alpha_composite"
                     else None,
                     "resampling": "none",
                 },
                 "canonical_pixels_match": (
-                    docx_canonical_pixels == tiff_canonical_pixels
+                    docx_info["canonical_pixels"] == tiff_info["canonical_pixels"]
                 ),
             }
         )
     return image_receipts
+
+
+def _check_data_archive(
+    archive_path: Path,
+    relative_path: str,
+    findings: FindingLog,
+) -> dict[str, Any]:
+    """Validate a supplementary ZIP data archive cleanly under the workbook gate."""
+    members: list[str] = []
+    try:
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            names = sorted(_inspect_zip_members(zf, relative_path, "workbook", findings))
+            if not names:
+                findings.add(
+                    "workbook",
+                    "blocker",
+                    "empty_data_archive",
+                    "The supporting data archive contains no files.",
+                    path=relative_path,
+                )
+            else:
+                for member in names:
+                    info = zf.getinfo(member)
+                    if not info.is_dir() and info.file_size == 0:
+                        findings.add(
+                            "workbook",
+                            "warning",
+                            "empty_data_archive_member",
+                            "A file inside the supporting data archive is zero bytes.",
+                            path=relative_path,
+                            details={"member": member},
+                        )
+            members = names
+    except (zipfile.BadZipFile, OSError):
+        findings.add(
+            "workbook",
+            "blocker",
+            "invalid_data_archive",
+            "The supporting data archive is not a readable ZIP file.",
+            path=relative_path,
+        )
+    return {
+        "path": relative_path,
+        "member_count": len(members),
+        "members": members,
+    }
 
 
 def _read_json_file(path: Path, gate: str, relative_path: str, findings: FindingLog) -> Any:
@@ -2525,7 +2827,9 @@ def _public_document(document: dict[str, Any]) -> dict[str, Any]:
     return {
         "path": document["path"],
         "kind": document["kind"],
+        "citation_style": document.get("citation_style", "numeric"),
         "bibliography_numbers": document["bibliography_numbers"],
+        "bibliography_entry_count": document.get("bibliography_entry_count", len(document["bibliography_numbers"])),
         "numeric_citations": sorted(document["citations"]),
         "figure_captions": [
             {"id": caption["id"], "block_index": caption["block_index"], "image_count": len(caption["images"])}
@@ -2550,8 +2854,15 @@ def _finalize_receipt(
     toc_result: dict[str, Any] | None,
     manifest_result: dict[str, Any] | None,
     qa_result: dict[str, Any] | None,
+    *,
+    data_archive: dict[str, Any] | None = None,
+    audit_profile: dict[str, str] | None = None,
+    not_applicable_gates: Iterable[str] = (),
 ) -> dict[str, Any]:
     gate_statuses = {gate: findings.status(gate) for gate in STRUCTURAL_GATES}
+    for gate in not_applicable_gates:
+        if gate in gate_statuses and gate_statuses[gate] == "PASS":
+            gate_statuses[gate] = "NOT_APPLICABLE"
     if any(status == "FAIL" for status in gate_statuses.values()):
         structural_status = "FAIL"
     elif any(status == "UNVERIFIED" for status in gate_statuses.values()):
@@ -2583,6 +2894,12 @@ def _finalize_receipt(
         "generated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "bundle_root": ".",
         "inputs": inputs,
+        "audit_profile": audit_profile
+        or {
+            "citation_style": "numeric",
+            "figure_placement": "inline",
+            "si_tiff_policy": "required",
+        },
         "verdict": "SUBMISSION_READY" if eligible else ("STRUCTURAL_UNVERIFIED" if structural_status == "UNVERIFIED" else "BLOCKED"),
         "structural_machine_audit": structural_status,
         "publication_eligibility": "ELIGIBLE" if eligible else "NOT_ELIGIBLE",
@@ -2596,6 +2913,7 @@ def _finalize_receipt(
         "excluded_office_locks": excluded_locks,
         "documents": [_public_document(document) for document in documents],
         "workbook": public_workbook,
+        "data_archive": data_archive,
         "images": {
             "tiff_paths": tiff_paths,
             "verified_pairs": image_receipts,
@@ -2607,7 +2925,7 @@ def _finalize_receipt(
         "unresolved_blockers": unresolved,
         "limitations": [
             "The machine audit checks package structure, identifiers, relationships, hashes, and decodable raster properties; it does not judge visual readability.",
-            "Numeric citation syntax and target existence are checked, but citation meaning and source support require independent semantic review.",
+            "Numeric citation syntax and target existence are checked when numeric citation mode is active; author-year and semantic source support require independent review.",
             "Scientific correctness is outside the machine audit. External QA is a hash-bound attestation whose reviewer identity, independence, and scientific claims are not authenticated by this tool.",
             "DOCX figure association is inferred from the caption paragraph and up to four immediately preceding paragraphs; unusual layouts require visual review.",
         ],
@@ -2620,20 +2938,40 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
         "main_docx": None,
         "si_docx": None,
         "workbook": None,
+        "data_archive": None,
         "tiff_dir": None,
         "toc": None,
         "checksum_manifest": None,
         "qa_receipt": None,
     }
+    audit_profile = {
+        "citation_style": config.citation_style,
+        "figure_placement": config.figure_placement,
+        "si_tiff_policy": config.si_tiff_policy,
+    }
+    not_applicable_gates: list[str] = []
+    if config.workbook is None and config.data_archive is None:
+        not_applicable_gates.append("workbook")
+    if config.toc is None:
+        not_applicable_gates.append("toc")
+
     inventory: dict[str, dict[str, Any]] = {}
     excluded_locks: list[str] = []
     documents: list[dict[str, Any]] = []
     workbook_result: dict[str, Any] | None = None
+    data_archive_result: dict[str, Any] | None = None
     image_receipts: list[dict[str, Any]] = []
     tiff_paths: list[str] = []
     toc_result: dict[str, Any] | None = None
     manifest_result: dict[str, Any] | None = None
     qa_result: dict[str, Any] | None = None
+
+    if config.citation_style not in {"numeric", "author-year"}:
+        findings.add("path_safety", "blocker", "invalid_audit_profile", "Unsupported citation_style option.")
+    if config.figure_placement not in {"inline", "legends-only"}:
+        findings.add("path_safety", "blocker", "invalid_audit_profile", "Unsupported figure_placement option.")
+    if config.si_tiff_policy not in {"required", "embedded-only"}:
+        findings.add("path_safety", "blocker", "invalid_audit_profile", "Unsupported si_tiff_policy option.")
 
     root_input = Path(config.bundle_root)
     if not os.path.lexists(root_input) or not root_input.is_dir() or _is_link(root_input):
@@ -2643,7 +2981,9 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
         qa_result = _check_qa_receipt(None, None, set(), inventory, findings)
         return _finalize_receipt(
             findings, inputs, inventory, excluded_locks, documents, workbook_result,
-            image_receipts, tiff_paths, toc_result, manifest_result, qa_result
+            image_receipts, tiff_paths, toc_result, manifest_result, qa_result,
+            data_archive=data_archive_result, audit_profile=audit_profile,
+            not_applicable_gates=not_applicable_gates,
         )
     try:
         root = root_input.resolve(strict=True)
@@ -2652,17 +2992,23 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
         qa_result = _check_qa_receipt(None, None, set(), inventory, findings)
         return _finalize_receipt(
             findings, inputs, inventory, excluded_locks, documents, workbook_result,
-            image_receipts, tiff_paths, toc_result, manifest_result, qa_result
+            image_receipts, tiff_paths, toc_result, manifest_result, qa_result,
+            data_archive=data_archive_result, audit_profile=audit_profile,
+            not_applicable_gates=not_applicable_gates,
         )
 
-    path_specs = {
+    path_specs: dict[str, tuple[str, str, bool, str]] = {
         "main_docx": (config.main_docx, "file", False, "path_safety"),
         "si_docx": (config.si_docx, "file", False, "path_safety"),
-        "workbook": (config.workbook, "file", False, "path_safety"),
         "tiff_dir": (config.tiff_dir, "directory", True, "path_safety"),
-        "toc": (config.toc, "file", False, "path_safety"),
         "checksum_manifest": (config.checksum_manifest, "file", False, "path_safety"),
     }
+    if config.workbook is not None:
+        path_specs["workbook"] = (config.workbook, "file", False, "path_safety")
+    if config.data_archive is not None:
+        path_specs["data_archive"] = (config.data_archive, "file", False, "path_safety")
+    if config.toc is not None:
+        path_specs["toc"] = (config.toc, "file", False, "path_safety")
     if config.qa_receipt is not None:
         path_specs["qa_receipt"] = (config.qa_receipt, "file", False, "external_qa")
     resolved: dict[str, Path] = {}
@@ -2687,25 +3033,46 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
     inventory, excluded_locks = _inventory_bundle(root, findings)
 
     if "main_docx" in resolved and inputs["main_docx"]:
-        documents.append(_parse_docx(resolved["main_docx"], inputs["main_docx"], "main", findings))
+        documents.append(
+            _parse_docx(
+                resolved["main_docx"],
+                inputs["main_docx"],
+                "main",
+                findings,
+                citation_style=config.citation_style,
+                figure_placement=config.figure_placement,
+            )
+        )
     if "si_docx" in resolved and inputs["si_docx"]:
-        documents.append(_parse_docx(resolved["si_docx"], inputs["si_docx"], "si", findings))
+        documents.append(
+            _parse_docx(
+                resolved["si_docx"],
+                inputs["si_docx"],
+                "si",
+                findings,
+                citation_style=config.citation_style,
+                figure_placement=config.figure_placement,
+            )
+        )
     if "workbook" in resolved and inputs["workbook"]:
         workbook_result = _parse_workbook(resolved["workbook"], inputs["workbook"], findings)
+    if "data_archive" in resolved and inputs["data_archive"]:
+        data_archive_result = _check_data_archive(resolved["data_archive"], inputs["data_archive"], findings)
 
-    main_bibliography = set()
-    for document in documents:
-        if document["kind"] == "main":
-            main_bibliography = set(document["bibliography_numbers"])
-            break
-    all_bibliography = set().union(*(set(document["bibliography_numbers"]) for document in documents)) if documents else set()
-    fallback_bibliography = main_bibliography or all_bibliography
-    for document in documents:
-        available = set(document["bibliography_numbers"]) or fallback_bibliography
-        for number in sorted(document["citations"] - available):
-            findings.add(
-                "bibliography", "blocker", "dangling_literature_reference", "A numeric citation does not resolve to a bibliography entry.", path=document["path"], details={"reference_number": number}
-            )
+    if config.citation_style == "numeric":
+        main_bibliography = set()
+        for document in documents:
+            if document["kind"] == "main":
+                main_bibliography = set(document["bibliography_numbers"])
+                break
+        all_bibliography = set().union(*(set(document["bibliography_numbers"]) for document in documents)) if documents else set()
+        fallback_bibliography = main_bibliography or all_bibliography
+        for document in documents:
+            available = set(document["bibliography_numbers"]) or fallback_bibliography
+            for number in sorted(document["citations"] - available):
+                findings.add(
+                    "bibliography", "blocker", "dangling_literature_reference", "A numeric citation does not resolve to a bibliography entry.", path=document["path"], details={"reference_number": number}
+                )
 
     all_captions = [caption for document in documents for caption in document["figure_captions"]]
     _check_sequence(all_captions, "", findings)
@@ -2745,7 +3112,14 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
         tiffs_by_identifier, tiff_paths = _discover_tiffs(
             root, resolved["tiff_dir"], findings
         )
-    image_receipts = _check_images(all_captions, tiffs_by_identifier, root, findings)
+    image_receipts = _check_images(
+        all_captions,
+        tiffs_by_identifier,
+        root,
+        findings,
+        figure_placement=config.figure_placement,
+        si_tiff_policy=config.si_tiff_policy,
+    )
 
     if "toc" in resolved and inputs["toc"]:
         main_document = next(
@@ -2770,6 +3144,7 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
             inputs["main_docx"],
             inputs["si_docx"],
             inputs["workbook"],
+            inputs["data_archive"],
             inputs["toc"],
         )
         if path
@@ -2780,7 +3155,9 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
     )
     return _finalize_receipt(
         findings, inputs, inventory, excluded_locks, documents, workbook_result,
-        image_receipts, tiff_paths, toc_result, manifest_result, qa_result
+        image_receipts, tiff_paths, toc_result, manifest_result, qa_result,
+        data_archive=data_archive_result, audit_profile=audit_profile,
+        not_applicable_gates=not_applicable_gates,
     )
 
 
@@ -2821,17 +3198,32 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--bundle-root", required=True, type=Path, help="Bundle directory (the only permitted filesystem scope).")
     parser.add_argument("--main-docx", required=True, help="Bundle-relative main-manuscript DOCX path.")
     parser.add_argument("--si-docx", required=True, help="Bundle-relative Supporting Information DOCX path.")
-    parser.add_argument("--workbook", required=True, help="Bundle-relative Supporting Information workbook path.")
+    parser.add_argument("--workbook", help="Bundle-relative Supporting Information workbook path.")
+    parser.add_argument("--data-archive", help="Optional bundle-relative ZIP archive containing machine-readable supplementary data.")
+    parser.add_argument("--no-workbook", action="store_true", help="Explicitly declare that this submission has no SI workbook or data archive.")
     parser.add_argument("--tiff-dir", required=True, help="Bundle-relative directory containing figure TIFF files.")
-    parser.add_argument("--toc", required=True, help="Bundle-relative graphical TOC raster or DOCX path.")
+    parser.add_argument("--toc", help="Bundle-relative graphical TOC raster or DOCX path.")
+    parser.add_argument("--no-toc", action="store_true", help="Explicitly declare that the target journal does not use a graphical TOC.")
     parser.add_argument("--checksum-manifest", required=True, help="Bundle-relative SHA-256 manifest path.")
+    parser.add_argument("--citation-style", choices=("numeric", "author-year"), default="numeric", help="Citation and bibliography mode (default: numeric).")
+    parser.add_argument("--figure-placement", choices=("inline", "legends-only"), default="inline", help="Expected main-manuscript figure placement (default: inline).")
+    parser.add_argument("--si-tiff-policy", choices=("required", "embedded-only"), default="required", help="Standalone TIFF policy for Supporting Information figures (default: required).")
     parser.add_argument("--qa-receipt", help="Optional bundle-relative external-QA JSON receipt path.")
     return parser
 
 
 def main(argv: Iterable[str] | None = None) -> int:
+    parser = _build_parser()
     try:
-        args = _build_parser().parse_args(argv)
+        args = parser.parse_args(argv)
+        if args.no_workbook and (args.workbook or args.data_archive):
+            parser.error("Cannot combine --no-workbook with --workbook or --data-archive.")
+        if not (args.no_workbook or args.workbook or args.data_archive):
+            parser.error("One of --workbook, --data-archive, or --no-workbook is required.")
+        if args.no_toc and args.toc:
+            parser.error("Cannot combine --no-toc with --toc.")
+        if not (args.no_toc or args.toc):
+            parser.error("One of --toc or --no-toc is required.")
     except _ArgumentParsingError as error:
         receipt = _invalid_input_receipt(str(error))
         _write_stdout_receipt(receipt)
@@ -2846,6 +3238,10 @@ def main(argv: Iterable[str] | None = None) -> int:
             toc=args.toc,
             checksum_manifest=args.checksum_manifest,
             qa_receipt=args.qa_receipt,
+            data_archive=args.data_archive,
+            citation_style=args.citation_style,
+            figure_placement=args.figure_placement,
+            si_tiff_policy=args.si_tiff_policy,
         )
     )
     _write_stdout_receipt(receipt)
