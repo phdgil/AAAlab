@@ -83,14 +83,14 @@ Never place recovery preimages in the submission package. Never create competing
 
 The orchestrator:
 
-- reads official journal instructions and inventories main/SI/workbook/cover/graphical-TOC/figure-TIFF/PDF/reference candidates;
+- reads official journal instructions, runs a **journal tier and scope realism preflight** (benchmarking sample size, study design, and competing published papers against the target journal before drafting), and inventories main/SI/workbook/cover/graphical-TOC/highlights/figure-TIFF/PDF/reference candidates;
 - establishes actual authority and reconciles latest author edits by content and provenance, not filename or timestamp alone;
-- inventories comments and tracked changes without accepting, rejecting, or deleting them implicitly;
-- records exact authorized mutation and table-removal scope;
+- inventories comments and tracked changes without accepting, rejecting, or deleting them implicitly, and establishes whether a separate **co-author annotated review copy** (`reviews/`, outside `bundle.stage/`) with native Word `<w:comment>` response anchors should be emitted alongside clean `0`-comment submission files;
+- records exact authorized mutation and table-removal scope plus active journal-profile / optional deliverable flags (`--no-si-docx`, `--no-workbook`, `--no-tiff-dir`, `--no-toc`, `--data-archive`, `--highlights-docx`);
 - obtains or lists as blockers the human facts for authorship, funding, COI, permissions, submission history, and actual AI use;
 - identifies the requested figure provider, including Codex CLI image generation when specified;
 - makes and hash-verifies recoverable preimages outside the bundle;
-- freezes and hashes numerical evidence, full-precision data, formulas, SMARTS or equivalent structures, scripts, and provenance separately;
+- freezes and hashes numerical evidence, full-precision data, formulas, domain-specific structures (`SMARTS` or equivalent pattern/code definitions, where applicable), scripts, and provenance separately;
 - writes the single executable plan with owners, dependencies, checks, and invalidation rules.
 
 Gate: authority, recovery, evidence, journal contract, human-fact blockers, and allowed scope are unambiguous before any editor mutates a file.
@@ -101,13 +101,14 @@ Run the evidence-structure editor and methods-reproducibility auditor in paralle
 
 Required coverage:
 
+- a **literature novelty freshness check** covering recent reviews, meta-analyses, and competing benchmarks up to the current submission year so Introduction positions prior syntheses and unresolved gaps accurately;
 - every numerical claim maps to current immutable evidence;
 - main and SI form a complementary narrative rather than repeat one another;
 - retained, merged, rejected, and failed candidates are explained where decision-relevant;
-- Methods disclose data construction, exclusions, representations, thresholds, fits, folds, and leakage controls with scientific rationale;
-- positive-only versus verified-negative, source-overlap versus external validation, full-fit versus held-out, fixed-baseline augmentation versus end-to-end, and hash-fold versus scaffold-disjoint claims are accurate;
+- Methods disclose data construction, exclusions, statistical/computational models, representations, thresholds, fits, folds, and leakage controls with scientific rationale;
+- generic and domain-specific evidence boundaries (including positive-only versus verified-negative, source-overlap consistency versus external validation, full-fit versus held-out, and—where applicable in modeling workflows—fixed-baseline augmentation versus end-to-end and hash-fold versus scaffold-disjoint) are accurate;
 - source-overlap consistency denotes a comparison whose source, selection, or overlap rules do not establish independence from model construction; it does not imply that every retained record overlaps;
-- a simultaneous `old -> new` ledger covers main/SI text, captions, fields, workbook sheets/title cells/formulas/defined names, cover, graphical TOC, filenames, TIFF/PDF derivatives, and checksum-manifest entries;
+- a simultaneous `old -> new` ledger covers main/SI text, captions, fields, workbook sheets/title cells/formulas/defined names, cover, graphical TOC, highlights, filenames, TIFF/PDF derivatives, and checksum-manifest entries;
 - downstream artifacts and gates invalidated by each planned change are explicit.
 
 Gate: stale or contradictory claims and incomplete rename dependencies block mutation.
@@ -126,20 +127,21 @@ The evidence-structure editor proposes and the orchestrator approves an occurren
 
 - Order substantive sheets by first citation in the main manuscript, then first SI citation; place data dictionary/provenance/audit sheets after substantive content.
 - Remove unnecessary duplicate reader-facing tables only inside authorized scope.
-- Preserve raw full precision, formulas, SMARTS or equivalent patterns, units, identifiers, and row provenance in retained artifacts and the external recovery archive.
+- Preserve raw full precision, formulas, domain-specific structures (`SMARTS` or equivalent patterns, where applicable), units, identifiers, and row provenance in retained artifacts and the external recovery archive.
 - Apply every approved old-to-new name simultaneously across sheet names, title cells, formulas, defined names, main/SI citations, captions, and links; broken or stale references block the gate.
 
 Gate: every sheet/table has a disposition, no unauthorized data loss occurred, and retained computational content remains reproducible.
 
 ### Phase 4: Reference and language gates
 
-The abbreviation-citation auditor performs independent checks for:
+The abbreviation-citation auditor performs independent checks using `scripts/audit_abbreviations.py`, `scripts/audit_bibliography_metadata.py`, and citation-style checks (`numeric` or `author-year`/`author-date`) for:
 
-1. abstract and main-body abbreviation/terminology scopes;
-2. first-citation numbering, continuity, ranges, and bibliography pairing;
-3. source-level semantic and topic support for each cited proposition.
+1. abstract, main-body, standalone-companion, and table-note abbreviation scopes and bloat (`scripts/audit_abbreviations.py`);
+2. citation pairing (`numeric` first-appearance order or `author-year`/`author-date` parenthetical/narrative resolution, alphabetical order, and duplicate detection via `scripts/audit_submission_bundle.py --citation-style`);
+3. bibliography DOI metadata consistency (author surname, year, title, volume via `scripts/audit_bibliography_metadata.py`);
+4. independent source-level semantic and topic support for each cited proposition.
 
-Renumbering is not semantic verification. Topic similarity is not proof that a source supports the claim strength. Unresolved sources block readiness.
+Renumbering or DOI metadata matching is not semantic verification. Topic similarity is not proof that a source supports the claim strength. Unresolved sources block readiness.
 
 ### Phase 5: Figure, graphical-TOC, and TIFF gate
 
@@ -161,7 +163,7 @@ Gate: figure/table/workbook dependencies agree, graphical-TOC replacement is rea
 
 Write a concise 1-page discovery-first cover letter centered on the research question, finding, strongest evidence, bounded significance, and journal fit. Exclude timelines, version histories, implementation narration, technical changelogs, formatting/word-count compliance recitations, and unexplained database dumps.
 
-The DOCX format auditor checks the journal contract and approved object inventory, using `scripts/audit_docx.py` where its focused checks apply (`--body-only-double-spacing`, `--allow-structured-emphasis`, `--fail-on-word-comments`, `--fail-on-tracked-changes`, `--check-jargon`/`--fail-on-jargon`, and section word-count caps). Coverage includes preserved run/paragraph properties, fields, breaks, tables, pagination, and image geometry. It does not require every preimage table to remain; it requires every final keep/drop decision to be authorized, represented correctly, and recoverable.
+The DOCX format auditor checks the journal contract and approved object inventory, using `scripts/audit_docx.py` where its focused checks apply (`--body-only-double-spacing`, `--allow-structured-emphasis`, `--allow-scientific-italics`, `--allow-heading-bold`, `--expect-font`, `--expect-justified-prose`, `--fail-on-word-comments`, `--fail-on-tracked-changes`, `--check-jargon`/`--fail-on-jargon`, and section word-count caps). Verify clean superscript exponent notation (avoid raw `e-5` in prose and figures), math-set brace distinction, preserved run/paragraph properties, fields, breaks, tables, pagination, and image geometry. When co-author critique tracking is requested, verify the separate annotated DOCX in `reviews/` stays outside `bundle.stage/` while all bundle DOCX files have zero comments or tracked changes.
 
 Render PDFs only after editable artifacts are final. Compare DOCX and PDF at final physical display size for pagination, tables, captions, equations, fonts, links, contrast, clipping, panel completeness, and distortion. Any later source edit invalidates its PDF.
 

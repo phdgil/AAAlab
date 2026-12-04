@@ -109,7 +109,7 @@ Research manuscript harness structure OK.
 - Multi-agent support for the full harness; the protocol skill also supports bounded direct work.
 - Python for local document and bundle audits.
 - `python-docx` for DOCX inspection/editing and structural verification.
-- Pillow for raster decoding, native dimensions, RGB/pixel-identity, and aspect-ratio checks; retain a separate recorded LZW-compression check because the bundle auditor does not certify compression.
+- Pillow for raster decoding, native dimensions, RGB/pixel-identity, aspect-ratio, and LZW-compression (`--require-lzw`) checks.
 - `openpyxl` for workbook inventory, formulas, title cells, sheet-order, and citation-parity audits.
 - The actual requested image-generation provider/interface when generation is in scope.
 
@@ -123,11 +123,14 @@ Use $research-manuscript-harness to prepare one submission bundle from the lates
 
 ## Automated structural audit
 
-`scripts/audit_docx.py` remains the focused per-document/workbook helper (supporting `--body-only-double-spacing`, `--allow-structured-emphasis`, `--fail-on-word-comments`, `--fail-on-tracked-changes`, `--check-jargon`/`--fail-on-jargon`, and section word-count caps). The bundle auditor below adds cross-package path, inventory, manifest, and external-receipt checks; neither tool replaces independent review.
+- `scripts/audit_docx.py`: per-DOCX typography/structure helper (supporting `--body-only-double-spacing`, `--allow-structured-emphasis`, `--allow-scientific-italics`, `--allow-heading-bold`, `--expect-font`, `--expect-justified-prose`, `--fail-on-word-comments`, `--fail-on-tracked-changes`, `--check-jargon`/`--fail-on-jargon`, math-set brace tolerance, merged-cell empty-paragraph warnings, and section word-count caps).
+- `scripts/audit_abbreviations.py`: scoped terminology auditor (`Abstract` vs `Main Body` vs standalone docs vs self-contained table notes and single-use bloat detection).
+- `scripts/audit_bibliography_metadata.py`: CrossRef REST API / offline JSON cache verifier for DOI first-author surname, publication year, title, and volume consistency.
+- `scripts/audit_submission_bundle.py`: cross-package path, inventory, manifest, citation (`numeric`, `author-year`, `author-date`, or `auto`), highlights, RGB/LZW raster, and external-receipt checks; neither tool replaces independent review.
 
 `audit_submission_bundle.py` uses the Python standard library for DOCX/XLSX package, XML, JSON, path, SHA-256, citation, reference, and manifest checks. Pillow is its sole optional import; when relevant figure or graphical-TOC pixels cannot be inspected because Pillow is missing, the structural gate is `UNVERIFIED` and the command exits nonzero.
 
-After all artifacts, fresh PDFs, and the external QA receipt are final, generate the exact-coverage checksum manifest last and run (substituting `--data-archive REL` or `--no-workbook`, `--no-toc`, and `--citation-style` / `--figure-placement` / `--si-tiff-policy` flags when matching a target journal profile):
+After all artifacts, fresh PDFs, and the external QA receipt are final, generate the exact-coverage checksum manifest last and run (substituting `--data-archive REL`, `--no-si-docx`, `--no-workbook`, `--no-tiff-dir`, `--no-toc`, `--require-lzw`, `--highlights-docx REL`, and `--citation-style` / `--figure-placement` / `--si-tiff-policy` flags when matching a target journal profile):
 
 ```bash
 python scripts/audit_submission_bundle.py \

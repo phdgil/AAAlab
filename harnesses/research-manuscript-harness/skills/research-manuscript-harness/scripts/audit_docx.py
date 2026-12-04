@@ -12,7 +12,8 @@ import xml.etree.ElementTree as ET
 
 try:
     from docx import Document
-    from docx.enum.text import WD_LINE_SPACING
+    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
+    from docx.oxml.ns import qn
 except ImportError as exc:
     raise SystemExit("python-docx is required for DOCX auditing") from exc
 
@@ -98,6 +99,16 @@ def effective_line_spacing_rule(paragraph):
     )
 
 
+def effective_alignment(paragraph):
+    direct = paragraph.paragraph_format.alignment
+    if direct is not None:
+        return direct
+    return inherited_style_value(
+        paragraph.style,
+        lambda style: style.paragraph_format.alignment,
+    )
+
+
 def effective_line_spacing_value(paragraph):
     direct = paragraph.paragraph_format.line_spacing
     if direct is not None:
@@ -112,7 +123,7 @@ def is_double_spaced(paragraph) -> bool:
     rule = effective_line_spacing_rule(paragraph)
     if rule == WD_LINE_SPACING.DOUBLE:
         return True
-    if rule == WD_LINE_SPACING.MULTIPLE:
+    if rule in {None, WD_LINE_SPACING.MULTIPLE}:
         value = effective_line_spacing_value(paragraph)
         if isinstance(value, (int, float)) and abs(float(value) - 2.0) <= 0.05:
             return True
@@ -135,10 +146,61 @@ def effective_run_font_value(run, paragraph, attribute):
     )
 
 
+def effective_run_font_names(run, paragraph) -> dict[str, str]:
+    names: dict[str, str] = {}
+    sources = [run._r.find(qn("w:rPr"))]
+    for st in (run.style, paragraph.style):
+        cur = st
+        while cur is not None:
+            sources.append(cur._element.find(qn("w:rPr")))
+            cur = cur.base_style
+    for rPr in sources:
+        if rPr is None:
+            continue
+        rFonts = rPr.find(qn("w:rFonts"))
+        if rFonts is not None:
+            for attr in ("ascii", "hAnsi", "cs"):
+                val = rFonts.get(qn(f"w:{attr}"))
+                if val and attr not in names:
+                    names[attr] = val
+    if not names and run.font.name:
+        names["ascii"] = run.font.name
+    return names
+
+
+_MATH_SET_CONTENT_RE = re.compile(
+    r"^\s*(?:[+-]?\d+(?:\.\d+)?|[A-Za-z](?:_[0-9A-Za-z]+)?)"
+    r"(?:\s*[,;|]\s*(?:[+-]?\d+(?:\.\d+)?|[A-Za-z](?:_[0-9A-Za-z]+)?))*\s*$"
+)
+
+
+def detect_unresolved_brace_comments(text: str) -> list[str]:
+    flagged: list[str] = []
+    pos = 0
+    for m in re.finditer(r"\{([^{}]*)\}", text):
+        between = text[pos : m.start()]
+        if "{" in between or "}" in between:
+            flagged.append(between.strip())
+        inner = m.group(1)
+        preceding = text[max(0, m.start() - 16) : m.start()]
+        is_math_set = bool(_MATH_SET_CONTENT_RE.match(inner)) or bool(
+            re.search(r"(?:\bin\b|[∈=⊆⊂])\s*$", preceding) and len(inner) <= 45 and len(inner.split()) <= 10
+        )
+        if not is_math_set:
+            flagged.append(m.group(0))
+        pos = m.end()
+    tail = text[pos:]
+    if "{" in tail or "}" in tail:
+        flagged.append(tail.strip()[:80])
+    return flagged
+
+
 def font_color_marker(font):
     if font.color.rgb is not None:
         return str(font.color.rgb).upper()
     if font.color.type is not None:
+        if str(font.color.type).startswith("AUTO"):
+            return None
         return f"TYPE:{font.color.type}"
     return None
 
@@ -269,9 +331,34 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Audit manuscript DOCX structure and author formatting rules.")
     parser.add_argument("docx", type=Path)
     parser.add_argument("--expect-double-spacing", action="store_true")
-    parser.add_argument("--body-only-double-spacing", action="store_true")
+    parser.add_argument(
+        "--body-only-double-spacing",
+        "--body-only-spacing",
+        dest="body_only_double_spacing",
+        action="store_true",
+        help="Exclude table cells, blank/spacer lines, captions, and Notes paragraphs from double-spacing checks.",
+    )
     parser.add_argument("--expect-plain-black", action="store_true")
     parser.add_argument("--allow-structured-emphasis", action="store_true")
+    parser.add_argument(
+        "--allow-scientific-italics",
+        action="store_true",
+        help="Allow italics (binomial species names, Latin phrases, statistical variables, journal titles) under --expect-plain-black.",
+    )
+    parser.add_argument(
+        "--allow-heading-bold",
+        action="store_true",
+        help="Allow bold headings, author headers, table headers, and bold caption/label prefixes under --expect-plain-black.",
+    )
+    parser.add_argument(
+        "--expect-font",
+        help="Verify non-empty runs resolve to this font family across ascii/hAnsi/cs.",
+    )
+    parser.add_argument(
+        "--expect-justified-prose",
+        action="store_true",
+        help="Verify long prose paragraphs before References use justified alignment.",
+    )
     parser.add_argument("--expect-table-count", type=int)
     parser.add_argument(
         "--expect-table-shape",
@@ -306,8 +393,9 @@ def audit_docx_file(args: argparse.Namespace) -> dict[str, object]:
     text = "\n".join(paragraph.text for paragraph in document.paragraphs)
     findings: list[dict[str, object]] = []
 
-    if "{" in text or "}" in text:
-        findings.append({"severity": "blocker", "check": "unresolved_brace_comment"})
+    brace_hits = detect_unresolved_brace_comments(text)
+    if brace_hits:
+        findings.append({"severity": "blocker", "check": "unresolved_brace_comment", "examples": brace_hits[:10]})
 
     package_diag = _extract_docx_package_diagnostics(args.docx)
     word_comments = package_diag["word_comments"]
@@ -334,7 +422,13 @@ def audit_docx_file(args: argparse.Namespace) -> dict[str, object]:
 
     if args.expect_double_spacing or args.body_only_double_spacing:
         target_paragraphs = (
-            [p for p in body_paragraphs if p.text.strip()]
+            [
+                p
+                for p in body_paragraphs
+                if p.text.strip()
+                and not p.text.strip().startswith(("Notes:", "Abbreviations:"))
+                and not _is_caption_paragraph(p)
+            ]
             if args.body_only_double_spacing
             else paragraphs
         )
@@ -351,16 +445,24 @@ def audit_docx_file(args: argparse.Namespace) -> dict[str, object]:
             (id(p._p) for p in body_paragraphs if p.text.strip()),
             None,
         )
+        allow_emphasis = args.allow_structured_emphasis or args.allow_heading_bold
+        allow_italics = args.allow_structured_emphasis or args.allow_scientific_italics
         run_failures = []
         run_index = 0
         for paragraph in paragraphs:
-            allow_bold_paragraph = (
-                args.allow_structured_emphasis
-                and (
-                    _is_structured_heading(paragraph)
-                    or _is_caption_paragraph(paragraph)
-                    or id(paragraph._p) in table_paragraph_ids
-                    or id(paragraph._p) == first_nonempty_body_id
+            ptxt = paragraph.text.strip()
+            sname = ((paragraph.style.name if paragraph.style is not None else "") or "").strip()
+            allow_bold_paragraph = allow_emphasis and (
+                _is_structured_heading(paragraph)
+                or _is_caption_paragraph(paragraph)
+                or id(paragraph._p) in table_paragraph_ids
+                or id(paragraph._p) == first_nonempty_body_id
+                or (
+                    args.allow_heading_bold
+                    and (
+                        sname.startswith("BB_Author")
+                        or (bool(ptxt) and len(ptxt) <= 220 and not ptxt.endswith("."))
+                    )
                 )
             )
             seen_nonempty_in_paragraph = False
@@ -374,21 +476,53 @@ def audit_docx_file(args: argparse.Namespace) -> dict[str, object]:
                 underline = effective_run_font_value(run, paragraph, "underline")
                 color_value = effective_run_color(run, paragraph)
                 allow_bold_run = allow_bold_paragraph or (
-                    args.allow_structured_emphasis
+                    allow_emphasis
                     and is_first_run
-                    and bool(LEAD_IN_LABEL_RE.match(run.text))
+                    and bool(
+                        LEAD_IN_LABEL_RE.match(run.text)
+                        or (
+                            args.allow_heading_bold
+                            and (run.text.strip().endswith(":") or re.match(r"^(?:Table|Figure|Fig\.?)\s+S?\d+[.:]", run.text.strip()))
+                        )
+                    )
                 )
-                if color_value is not None and color_value != "000000":
+                if color_value is not None and color_value != "000000" and not (args.allow_heading_bold and ptxt.startswith("Notes:")):
                     run_failures.append(run_index)
                 elif underline not in {None, False}:
                     run_failures.append(run_index)
                 elif bold is True and not allow_bold_run:
                     run_failures.append(run_index)
-                elif italic is True and not args.allow_structured_emphasis:
+                elif italic is True and not allow_italics:
                     run_failures.append(run_index)
                 run_index += 1
         if run_failures:
             findings.append({"severity": "blocker", "check": "plain_black_text", "run_indices": run_failures[:50], "failure_count": len(run_failures)})
+
+    if args.expect_font:
+        target_font = args.expect_font.casefold()
+        font_failures = []
+        for p_idx, paragraph in enumerate(paragraphs):
+            for run in paragraph.runs:
+                if not run.text.strip():
+                    continue
+                fnames = effective_run_font_names(run, paragraph)
+                if not fnames or any(v.casefold() != target_font for v in fnames.values()):
+                    font_failures.append({"paragraph_index": p_idx, "observed": fnames})
+        if font_failures:
+            findings.append({"severity": "blocker", "check": "font_consistency", "expected": args.expect_font, "failures": font_failures[:25], "failure_count": len(font_failures)})
+
+    if args.expect_justified_prose:
+        justify_failures = []
+        for p_idx, paragraph in enumerate(body_paragraphs):
+            txt = paragraph.text.strip()
+            if txt.casefold() in {"references", "bibliography", "supplementary references"}:
+                break
+            if len(txt) < 160 or txt.startswith(("Figure ", "Fig. ", "Table ", "Notes:", "Keywords:", "Corresponding", "Supplementary ", "Sincerely", "Best regards", "Yours")):
+                continue
+            if effective_alignment(paragraph) != WD_ALIGN_PARAGRAPH.JUSTIFY:
+                justify_failures.append(p_idx)
+        if justify_failures:
+            findings.append({"severity": "blocker", "check": "justified_prose", "paragraph_indices": justify_failures[:50], "failure_count": len(justify_failures)})
 
     if args.check_jargon or args.fail_on_jargon or args.jargon_term:
         jargon_patterns = list(DEFAULT_JARGON_PATTERNS)
@@ -458,18 +592,45 @@ def audit_docx_file(args: argparse.Namespace) -> dict[str, object]:
                 }
             )
     for table_index, table in enumerate(document.tables, start=1):
-        repeated_header_rows = []
-        for row_index, row in enumerate(table.rows[1:], start=2):
-            first_cell = row.cells[0].text.strip().casefold()
-            if first_cell in {"category", "category a", "fragment"}:
-                repeated_header_rows.append(row_index)
-        if repeated_header_rows:
+        if len(table.rows) >= 2:
+            header_vals = [cell.text.strip().casefold() for cell in table.rows[0].cells if cell.text.strip()]
+            repeated_header_rows = []
+            for row_index, row in enumerate(table.rows[1:], start=2):
+                row_vals = [cell.text.strip().casefold() for cell in row.cells if cell.text.strip()]
+                if header_vals and len(header_vals) >= 2 and row_vals == header_vals:
+                    repeated_header_rows.append(row_index)
+                elif len(header_vals) == 1 and row_vals == header_vals and not re.fullmatch(r"[-+0-9.,%]+", header_vals[0]):
+                    repeated_header_rows.append(row_index)
+            if repeated_header_rows:
+                findings.append(
+                    {
+                        "severity": "blocker",
+                        "check": "possible_concatenated_table",
+                        "table_index": table_index,
+                        "repeated_header_rows": repeated_header_rows,
+                    }
+                )
+        seen_merged_tc: set[int] = set()
+        merged_bloat_cells = 0
+        for row in table.rows:
+            for cell in row.cells:
+                tc = cell._tc
+                if id(tc) in seen_merged_tc:
+                    continue
+                seen_merged_tc.add(id(tc))
+                tcPr = tc.find(qn("w:tcPr"))
+                is_merged = tcPr is not None and (tcPr.find(qn("w:gridSpan")) is not None or tcPr.find(qn("w:vMerge")) is not None)
+                if is_merged and len(cell.paragraphs) > 1:
+                    trailing_empty = sum(1 for p in cell.paragraphs[1:] if not p.text.strip() and not p._p.findall(f".//{qn('w:drawing')}"))
+                    if trailing_empty:
+                        merged_bloat_cells += 1
+        if merged_bloat_cells:
             findings.append(
                 {
-                    "severity": "blocker",
-                    "check": "possible_concatenated_table",
+                    "severity": "warning",
+                    "check": "merged_cell_empty_paragraphs",
                     "table_index": table_index,
-                    "repeated_header_rows": repeated_header_rows,
+                    "affected_cells": merged_bloat_cells,
                 }
             )
 

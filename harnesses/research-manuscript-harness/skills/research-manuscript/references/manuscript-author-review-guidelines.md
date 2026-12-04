@@ -4,11 +4,12 @@ Apply these editorial and scientific rules together with `submission-bundle-work
 
 ## Scientific writing and claim boundaries
 
+- Run a **journal tier and scope realism check** before drafting: compare sample size, design rigor, and methodological novelty against recently published papers in the target journal and pivot early if a stronger scope fit exists.
 - Write for readers encountering the work for the first time and reading from beginning to end.
 - Use publication-level scientific prose, not classroom explanation, lab notes, a development diary, or a technical changelog.
 - Explain what relevant prior studies did, what their evidence established, and how the present work differs.
 - Remove duplicated reasoning, vague claims, and sentences that do not advance the argument.
-- Use the narrowest claim supported by current immutable evidence. Never turn consistency, inspectability, association, or a constructed comparison into independent, mechanistic, causal, or clinical validation.
+- Use the narrowest claim supported by current immutable evidence, while framing limitations constructively within the study's declared scope—never undermine a synthesis with self-defeating disclaimers about uncollected data. Never turn consistency, inspectability, association, or a constructed comparison into independent, mechanistic, causal, or clinical validation.
 - Give scientific rationale for consequential data, representation, cutoff, fold, candidate-selection, comparison, and external-source choices.
 - **One-Place Caveat Rule**: State each methodological or scope limitation crisply once where it first governs interpretation and synthesize its decision implication cleanly once in Discussion, rather than repeating identical disclaimer clauses across every paragraph.
 - Prefer precise phrases such as `pre-established`, `released`, `unchanged`, or `fixed before evaluation` when describing evaluation choices. Reserve “frozen data” for the workflow state that prohibits recomputation during figure rendering. Do not use `membership` when annotations can overlap.
@@ -18,8 +19,7 @@ State these distinctions accurately whenever they apply:
 - Positive-only data lack verified negatives and cannot alone estimate discrimination, specificity, or false-positive behavior. Verified negatives support those estimates only for the documented sampling regime.
 - Source-overlap consistency describes a comparison whose source, selection, or overlap rules do not establish independence from model construction. It does not imply that every retained record overlaps, and it is not independent external validation.
 - A full-fit result and a held-out result answer different questions; never label training-inclusive performance as held-out.
-- Adding a component to an unchanged baseline is fixed-baseline augmentation, not end-to-end refitting.
-- Deterministic hash-based folds are not scaffold-disjoint unless scaffold grouping and separation were explicitly performed and checked.
+- Where applicable (for example, in computational or molecular modeling workflows): adding a component to an unchanged baseline is fixed-baseline augmentation rather than end-to-end refitting, and deterministic hash-based folds are not scaffold-disjoint unless scaffold grouping and separation were explicitly performed and checked.
 
 ## Human-supplied declarations
 
@@ -36,35 +36,33 @@ Use placeholders or an unresolved-input register during drafting. Missing or unc
 
 ## Abbreviations and terminology
 
-- Treat the abstract and the main body as independent abbreviation scopes.
-- At first use in each scope, write the full term followed by the abbreviation in parentheses.
-- Expand a table abbreviation if preceding text in the relevant document does not define it.
-- Do not invent expansions for product, database, software, algorithm, repository, or other proper names.
+- Treat the abstract, main body, and standalone companion documents (cover letter, highlights) as independent abbreviation scopes (`scripts/audit_abbreviations.py`).
+- At first use in each scope, write the full term followed by the abbreviation in parentheses (`full term (ABBR)`), and avoid single-use abbreviation bloat when plain words read more clearly.
+- Keep tables and table notes self-contained: expand any table abbreviation in a `Notes:` / `Abbreviations:` block if preceding text in that scope does not already define it.
+- Do not invent expansions for product, database, software, algorithm, repository, chemical, or other proper names.
 - Reconcile terminology, capitalization, hyphenation, symbols, units, category names, and precision across main text, SI, captions, workbook, cover, graphical TOC, TIFF names, and PDFs.
 - Apply approved renames through one complete old-to-new map. Check captions, cross-references, sheet names, title cells, formulas, defined names, links, and file names at the same gate; do not leave mixed nomenclature.
 
 ## Introduction and literature
 
-- Make literature context understandable without requiring retrieval of every citation.
+- Run a **literature novelty freshness check** covering competing reviews, meta-analyses, and benchmarks up to the current submission year; position prior syntheses cleanly so the unresolved mechanistic or methodological gap is explicit.
+- Make literature context understandable without requiring retrieval of every citation, synthesizing findings cohesively rather than cataloging papers list-style.
 - Describe relevant approaches, inputs, outputs, evidence, and limitations.
 - Avoid a novelty paragraph that merely repeats the objective.
 - End with explicit research questions and a bounded contribution.
-- Audit citation numbering and citation meaning separately:
-  - numbering follows first textual citation and remains continuous;
+- Audit citation structure (`numeric` sequential order or `author-year`/`author-date` parenthetical/narrative pairing, alphabetical sort, and duplicate avoidance), DOI metadata consistency (`scripts/audit_bibliography_metadata.py`), and source-level semantic support separately:
+  - formatting and DOI resolution confirm reference identity;
   - source content and topic must support the nearby proposition at the strength claimed.
-- A correct number does not establish semantic support, and a relevant paper does not establish correct numbering. Never invent bibliographic details.
+- A correct citation format or DOI match does not establish semantic support, and a relevant paper does not establish correct pairing. Never invent bibliographic details.
 
 ## Materials and Methods
 
 - Provide enough detail to reproduce the analysis without website-navigation instructions.
-- Name authoritative data sources, versions or access dates when required, category hierarchies, and inclusion/exclusion rules.
-- State structure acquisition, parsing, standardization, canonicalization, exact-overlap handling, and deduplication.
-- Define representations, descriptors or fingerprints, parameters, metrics, cutoffs, folds, and leakage controls.
+- Name authoritative data sources, software/package versions or access dates when required, category hierarchies, and inclusion/exclusion rules.
+- Define primary endpoints, statistical models (family, link function, fixed/random-effects structure, clustering/variance estimators), comparison sets, cutoffs, folds, and leakage controls with rationale.
+- Where applicable to chemical or sequence-based datasets: state structure acquisition, parsing, standardization, canonicalization, exact-overlap handling, deduplication, representations, descriptors or fingerprints, near-positive filtering, graph discovery parameters, and whether splits use hash assignment versus verified scaffold-disjoint grouping.
 - Explain positive and comparison sets, whether negatives are verified or constructed, unresolved inputs, and annotation overlap.
-- Explain the rationale for descriptor selection, near-positive filtering, numerical cutoffs, fold construction, candidate caps, external-search breadth, and databases selected for direct assessment.
-- Describe graph or pattern discovery with its nodes, edges, ranking/restart parameters, fold design, and leakage controls when used.
-- Distinguish hash assignment from scaffold-disjoint splitting; report only the separation actually implemented.
-- Distinguish full-fit, held-out, fixed-baseline augmentation, and end-to-end training in both method and result labels.
+- Distinguish full-fit, held-out, fixed-baseline augmentation, and end-to-end training in both method and result labels when applicable.
 - State when a method was evaluated for every category; reserve category-specific adoption decisions for Results.
 - Split genuinely distinct analyses into subsections.
 - Main Methods cover analyses reported in main Results. SI methods add the detail needed to reproduce SI-only or expanded analyses rather than repeating main Methods verbatim.
@@ -109,7 +107,7 @@ Use placeholders or an unresolved-input register during drafting. Missing or unc
 - Record `keep`, `merge`, `move`, or `remove-from-reader-view`, with rationale, dependencies, and the user's authorized deletion scope.
 - Do not retain every reader-facing table by default, and do not delete a duplicated table merely because an automated comparison flags it. Removal requires scientific judgment and authority.
 - Order substantive workbook sheets by first main-manuscript citation, then first SI citation. Put data dictionaries, provenance, and audit material after substantive sheets; do not lead with a version history.
-- Preserve raw full precision, formulas, structure expressions such as SMARTS, units, missing-value meaning, source identifiers, and row-level provenance in retained artifacts and in the external recovery archive.
+- Preserve raw full precision, formulas, domain-specific expressions (`SMARTS` or equivalent patterns, where applicable), units, missing-value meaning, source identifiers, and row-level provenance in retained artifacts and in the external recovery archive.
 - Never replace formulas with rounded display values as an editing shortcut.
 - After renaming or reordering, verify sheet names, title cells, formulas, defined names, links, charts, and every main/SI citation together. Broken or stale references block release.
 
@@ -143,7 +141,9 @@ Use placeholders or an unresolved-input register during drafting. Missing or unc
 - Preserve author paragraph/run styles and direct formatting, character styles, field codes, bookmarks, comments, tracked-change state, section/page/column breaks, and intentional blank paragraphs outside the approved edit.
 - Preserve table grid/cell properties, widths, header repetition, row splitting or `cantSplit`, `keep with next`, `keep lines together`, and intentional pagination.
 - Edit the smallest XML/text/relationship scope possible. Do not reconstruct the document from extracted plain text.
-- Accept/reject changes, remove comments, flatten fields, or normalize styles only when explicitly authorized; run automated checks for lingering native Word comments (`word/comments.xml`), OOXML tracked changes (`w:ins`/`w:del`), and workflow/changelog leakage phrases (such as `"Moved from the main text..."`) before submission.
+- Accept/reject changes, remove comments, flatten fields, or normalize styles only when explicitly authorized; run automated checks for lingering native Word comments (`word/comments.xml`), OOXML tracked changes (`w:ins`/`w:del`), and workflow/changelog leakage phrases (such as `"Moved from the main text..."`) before submission. When co-authors submit Word review comments, write any annotated response copy (`<w:comment>` anchors) to `reviews/` outside the bundle while keeping all submission-bundle DOCX files free of comments and tracked changes.
+- Enforce clean scientific typography across DOCX and figures: superscript scientific notation (`× 10^-5` instead of `e-5`), single resolved font family (`--expect-font`), double-spaced body prose (`--body-only-double-spacing` / `--body-only-spacing` where tables/notes/captions follow journal exceptions), justified long body paragraphs (`--expect-justified-prose`), Word `w:val="auto"` automatic black alongside `000000`, and controlled emphasis opt-ins (`--allow-structured-emphasis`, `--allow-scientific-italics`, `--allow-heading-bold`).
+- Avoid leaving vertical empty `<w:p>` spacer bloat inside merged table cells (`merged_cell_empty_paragraphs`).
 - When normalization is authorized, name the exact target styles/properties and compare all non-target XML properties before and after.
 - Apply the journal's actual format. In the absence of a supplied requirement, report formatting as unresolved rather than imposing a project-specific template.
 - Verify actual DOCX table objects against the approved final inventory. Captions do not prove that tables exist; removed tables are acceptable only when their recorded authorized disposition and retained data are verified.

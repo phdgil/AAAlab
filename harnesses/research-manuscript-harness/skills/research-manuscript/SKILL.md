@@ -33,21 +33,22 @@ For a narrow request, execute only affected stages, but still establish authorit
 
 ### 1. Discover authority and write the single plan
 
-- Read the official journal instructions and user constraints.
-- Inventory candidate main documents, SI, workbooks, figures, figure TIFFs, graphical-TOC assets, PDFs, reference sources, comments, and tracked changes.
+- Read the official journal instructions, perform a **journal tier and scope realism preflight** (benchmark sample size, study design, and recent competing papers in the target journal), and record user constraints.
+- Inventory candidate main documents, SI, workbooks, figures, figure TIFFs, graphical-TOC assets, highlights, PDFs, reference sources, comments, and tracked changes; record optional bundle overrides (`--no-si-docx`, `--no-workbook`, `--no-tiff-dir`, `--no-toc`, `--data-archive`, `--highlights-docx`).
 - Establish content authority; do not select by filename or timestamp alone.
-- Reconcile the latest author edits or stop on an unresolved branch.
+- Reconcile the latest author edits or stop on an unresolved branch. Keep any co-author-annotated Word-comment copy in `reviews/` outside the upload bundle while keeping bundle DOCX files completely comment-free.
 - Create verified byte-for-byte recovery preimages outside the candidate bundle.
-- Freeze and hash the numerical evidence, formulas, scripts, SMARTS or equivalent structures, and provenance needed to support the submission.
+- Freeze and hash the numerical evidence, formulas, scripts, domain-specific structures (`SMARTS` or equivalent pattern/code definitions, where applicable), and provenance needed to support the submission.
 - Inventory every literal `{...}` instruction and embedded author comment. Map local and global effects; remove only when both are complete and removal is authorized.
 - Write the one evidence-grounded plan before mutation. When the user steers, revise that plan and append the decision; do not create a duplicate plan.
 
 ### 2. Map evidence and coordinated dependencies
 
+- Run a **literature novelty freshness check** covering recent reviews, meta-analyses, and benchmarks up to the current submission year so Introduction positions prior syntheses clearly.
 - Map every numerical and scientific claim to immutable evidence.
-- Separate measured results from interpretation and record limitations.
-- Create simultaneous `old -> new` mappings across main/SI prose, fields, captions, cross-references, workbook sheet names, title cells, formulas, defined names, links, graphical TOC, TIFF/PDF filenames, and checksum-manifest entries.
-- Distinguish positive-only from verified-negative evaluation, source-overlap consistency from independent external validation, full-fit from held-out results, fixed-baseline augmentation from end-to-end training, and hash folds from verified scaffold-disjoint folds.
+- Separate measured results from interpretation and record constructive, bounded limitations without self-defeating scope disclaimers.
+- Create simultaneous `old -> new` mappings across main/SI prose, fields, captions, cross-references, workbook sheet names, title cells, formulas, defined names, links, graphical TOC, highlights, TIFF/PDF filenames, and checksum-manifest entries.
+- Distinguish positive-only from verified-negative evaluation, source-overlap consistency from independent external validation, full-fit from held-out results, and—where applicable in computational/molecular workflows—fixed-baseline augmentation from end-to-end training and hash folds from verified scaffold-disjoint folds.
 - Treat source-overlap consistency as a comparison whose source, selection, or overlap rules do not establish independence from model construction; do not assert that every retained record overlaps.
 - Invalidate every dependent artifact and gate when a source value, name, figure, table, or declaration changes.
 
@@ -74,17 +75,19 @@ Preserve author-authored Word XML properties, run/paragraph styles, breaks, fiel
 - Inventory visible, hidden, and very-hidden sheets, reader-facing tables, formulas, named ranges, charts, links, title cells, and citations.
 - Classify each as `keep`, `merge`, `move`, or `remove-from-reader-view`, with rationale, dependencies, and explicit authority.
 - Order substantive sheets by first main-manuscript citation, then first SI citation; place dictionaries/provenance/audit material afterward.
-- Preserve full-precision raw values, formulas, SMARTS or equivalent structure definitions, units, identifiers, and row provenance in retained artifacts and the recovery archive.
+- Preserve full-precision raw values, formulas, domain-specific structures (`SMARTS` or equivalent definitions, where applicable), units, identifiers, and row provenance in retained artifacts and the recovery archive.
 - Reconcile sheet names, title cells, formulas, defined names, charts, and main/SI citations as one operation. Broken formulas or stale labels block release.
 
-### 5. Run independent reference gates
+### 5. Run independent reference and terminology gates
 
-Run numbering and semantic support as separate reviews:
+Run citation structure, DOI metadata, scoped terminology, and semantic support as separate checks:
 
-- first-citation numbering, continuity, cluster/range resolution, and bibliography pairing;
-- source-level topic and proposition support at the strength claimed.
+- citation pairing and consistency in `numeric` (first-citation numbering, continuity, cluster/range resolution) or `author-year`/`author-date` mode (parenthetical clusters, narrative citations, alphabetical sort, duplicate detection) via `scripts/audit_submission_bundle.py --citation-style`;
+- bibliography DOI metadata consistency (first-author surname, year, title, volume) via `scripts/audit_bibliography_metadata.py`;
+- independent abstract vs main-body vs standalone vs table-note abbreviation scopes and bloat (`scripts/audit_abbreviations.py`);
+- independent reviewer verification of source-level topic and proposition support at the strength claimed.
 
-A renumbered bibliography is not a semantic citation review. Missing source support blocks readiness.
+A renumbered or metadata-matched bibliography is not a semantic citation review. Missing source support blocks readiness.
 
 ### 6. Generate figures only from fixed inputs
 
@@ -98,7 +101,7 @@ Verify exact numbers, labels, units, categories, evidence scope, panel/caption c
 
 Treat the graphical TOC as a journal-facing raster or DOCX container, not as the bundle inventory. Replace the deliverable and, when it is a DOCX container, its authoritative embedded image. Inspect OOXML relationships and rendered output so an obsolete preview cannot survive.
 
-Build an exact mapping from each captioned main/SI figure to the submitted figure-TIFF directory. Require no missing or orphan TIFF identifier. Audit the graphical TOC separately as its configured raster or DOCX container; do not treat it as the checksum inventory or automatically add it to the captioned-figure TIFF mapping. Preserve native pixel dimensions and aspect ratio; produce RGB/LZW TIFF when required without stretching, resampling, or representing a changed DPI tag as new resolution. Regenerate from source when native pixels are inadequate.
+Build an exact mapping from each captioned main/SI figure to the submitted figure-TIFF directory (unless `--no-tiff-dir` or `--si-tiff-policy embedded-only` applies). Require no missing or orphan TIFF identifier. Audit the graphical TOC separately as its configured raster or DOCX container (or declare optional with `--no-toc`); do not treat it as the checksum inventory or automatically add it to the captioned-figure TIFF mapping. Preserve native pixel dimensions and aspect ratio; produce RGB/LZW TIFF when required (`--require-lzw`) without stretching, resampling, or representing a changed DPI tag as new resolution. Regenerate from source when native pixels are inadequate, and render mathematical exponents with clean superscripts rather than raw `e-5` notation.
 
 ### 8. Verify source, embedded, and rendered artifacts
 

@@ -74,14 +74,14 @@ Producers return changed paths, before/after hashes, evidence used, checks perfo
 
 ## Stage 0 — Discover journal and package contract
 
-1. Read the official journal instructions and any user-supplied checklist.
-2. Inventory every candidate main document, SI file, workbook, cover, graphical-TOC raster/container, source image, figure TIFF, PDF, reference library, comment, tracked change, and release note.
+1. Read the official journal instructions and any user-supplied checklist; perform a **journal tier and scope realism preflight** comparing sample size, design rigor, and competing published papers in the target journal before drafting.
+2. Inventory every candidate main document, SI file, workbook, cover, graphical-TOC raster/container, highlights file, source image, figure TIFF, PDF, reference library, comment, tracked change, and release note, plus any journal-profile omissions (`--no-si-docx`, `--no-workbook`, `--no-tiff-dir`, `--no-toc`, `--data-archive`).
 3. Identify actual author-designated authority and the latest author edits by content comparison. Report ambiguous branches instead of merging them heuristically.
-4. Record required file types, naming, size, color mode, compression, page, word, reference, disclosure, and separate-upload requirements.
+4. Record required file types, naming, size, color mode, LZW compression (`--require-lzw`), page, word, highlight-length (`--highlights-max-chars`), disclosure, and separate-upload requirements.
 5. Classify requested work and the exact removal authority. An instruction to reduce redundancy is not blanket permission to delete tables or raw data.
 6. Discover the requested figure-generation provider and its installed interface before planning generation.
 
-Gate: authority ledger, journal contract, removal scope, provider requirement, and missing human facts are explicit.
+Gate: authority ledger, journal contract, tier/scope fit, removal scope, provider requirement, and missing human facts are explicit.
 
 ## Stage 1 — Freeze evidence and recoverable preimages
 
@@ -131,7 +131,7 @@ Revise the main manuscript for the discovery, essential method, central evidence
 - retain paragraph and run properties, character styles, section/page/column breaks, field codes, bookmarks, comments, and tracked-change state outside the approved edit;
 - retain table widths, cell properties, header-row repetition, `keep with next`, `keep lines together`, row-splitting or `cantSplit` behavior, and intentional pagination;
 - mutate the smallest text or relationship scope possible; do not rebuild a document from extracted plain text;
-- do not accept/reject tracked changes, delete comments, flatten fields, or normalize styles as a side effect;
+- do not accept/reject tracked changes, delete comments, flatten fields, or normalize styles as a side effect; when co-author comments require audit traceability, preserve an annotated review copy (`<w:comment>` anchors) inside `reviews/` outside `bundle.stage/`, while keeping every bundle DOCX comment-free and tracked-change-free;
 - when formatting normalization is authorized, name the exact styles/properties and verify everything outside that set is unchanged.
 
 SI must add explanation and reproducibility detail rather than repeat the main text. Put expanded methods, sensitivity checks, secondary analyses, supporting figures/tables, and enough provenance to interpret workbook data in SI. Keep a short cross-reference in the main text. Do not copy the same full method, result paragraph, or table into both documents merely for convenience.
@@ -160,16 +160,18 @@ Rules:
 
 Gate: every sheet/table has a documented decision, every deletion has authority, workbook formulas recalculate without broken references, and exact reusable data remain recoverable.
 
-## Stage 5 — References and literature
+## Stage 5 — References, literature, and terminology
 
-Run two independent gates:
+Run independent deterministic and semantic gates:
 
-1. **Numbering gate:** references are numbered by first textual citation, citation clusters and ranges resolve, numbering is continuous, and every bibliography item/citation is paired.
-2. **Semantic gate:** an independent reviewer checks that each source actually supports the nearby proposition and matches its topic, population/system, method, and claimed strength. Metadata or title similarity alone does not establish support.
+1. **Citation pairing gate:** verify every in-text citation and bibliography entry via `scripts/audit_submission_bundle.py --citation-style {numeric,author-year,author-date,auto}` (in `numeric` mode: first-citation sequence, cluster/range expansion, and bibliography pairing; in `author-year`/`author-date` mode: parenthetical clusters, narrative `Author (Year)` citations, alphabetical bibliography ordering, duplicate detection, trailing post-reference boundary stops, and false-positive math-interval filtering).
+2. **DOI metadata gate:** run `scripts/audit_bibliography_metadata.py` against an offline CrossRef cache or `--live-crossref` to verify author surname, year, title, and volume consistency for every DOI-bearing reference.
+3. **Abbreviation scope gate:** run `scripts/audit_abbreviations.py` on Abstract, Main Body, Tables/`Notes:`, and companion DOCX files to enforce first-use expansion per scope and catch single-use bloat.
+4. **Semantic gate:** an independent reviewer checks that each source actually supports the nearby proposition and matches its topic, population/system, method, and claimed strength, and that recent competing reviews/meta-analyses up to submission year are integrated cleanly. Metadata or DOI similarity alone does not establish support.
 
-Do not repair numbering while assuming topic support, and do not treat a topic match as proof that numbering is correct. Preserve exact identifiers and consult the source when support is uncertain; never invent bibliographic facts.
+Do not repair numbering, Author–Year syntax, or DOI metadata while assuming topic support, and do not treat a topic match as proof that pairing is correct. Preserve exact identifiers and consult the source when support is uncertain; never invent bibliographic facts.
 
-Gate: numbering and semantic-topic receipts both pass, or unresolved citations block readiness.
+Gate: citation-pairing, DOI-metadata, abbreviation-scope, and semantic-topic receipts all pass, or unresolved citations block readiness.
 
 ## Stage 6 — Generate and reconcile figures
 
@@ -190,17 +192,17 @@ Gate: generation provenance and hashes exist, scientific content exactly matches
 
 The `--toc` audit input is the journal's **graphical TOC**, never an inventory of bundle files. It may be a PNG, JPEG, TIFF, or BMP raster, or a DOCX container with an embedded raster. Replace the graphical-TOC deliverable and, when it is a DOCX container, update its authoritative embedded image and OOXML relationship. Remove an obsolete relationship only when authorized and safe, then render the container to confirm the intended graphic appears rather than an old preview. If the journal requires both a container and a standalone raster, keep both in the checksum manifest and reconcile them manually; `--toc` identifies the one authoritative graphical-TOC input audited structurally.
 
-Create one mapping from every captioned figure in the main manuscript and SI to its required file under `--tiff-dir`. Figure identifiers are derived from captions and TIFF filenames; the directory must have no missing or orphan identifier. The graphical TOC is inspected through `--toc`, not implicitly added to the captioned-figure TIFF mapping. If the graphical TOC itself is a TIFF, it is supplied as `--toc` unless it independently corresponds to a captioned figure.
+Create one mapping from every captioned figure in the main manuscript and SI to its required file under `--tiff-dir` (or declare `--no-tiff-dir` / `--si-tiff-policy embedded-only` when applicable). Figure identifiers are derived from captions and TIFF filenames; the directory must have no missing or orphan identifier. The graphical TOC is inspected through `--toc` (or `--no-toc`), not implicitly added to the captioned-figure TIFF mapping. If the graphical TOC itself is a TIFF, it is supplied as `--toc` unless it independently corresponds to a captioned figure.
 
 Each submission TIFF must:
 
 - preserve the authoritative image's native pixel width and height; do not resize or resample merely to meet a nominal DPI;
-- be RGB and use LZW compression when the journal contract requires it;
+- be RGB and use LZW compression when the journal contract requires it (`--require-lzw`);
 - preserve aspect ratio with no stretching in conversion or DOCX placement;
 - match the intended embedded image by pixels/content, allowing only the required lossless container/color-mode conversion;
 - carry DPI metadata only as metadata. Changing a DPI tag does not add pixels or resolution. If native pixels are insufficient at final physical size, regenerate from the authoritative source rather than retag or upscale.
 
-Record logical figure/panel, document occurrence/relationship, embedded-media hash, pixel dimensions, color mode, TIFF compression, TIFF hash, display dimensions, and aspect-ratio comparison. Inspect the OOXML package, not just visible captions. The current structural auditor verifies decoded TIFF format, single-frame RGB mode, exact native dimensions and pixels, and display aspect where a usable DOCX extent exists; an unavailable extent is `UNVERIFIED`. It does not certify LZW compression, so retain a separate compression check in the run evidence.
+Record logical figure/panel, document occurrence/relationship, embedded-media hash, pixel dimensions, color mode, TIFF compression (`tiff_compression`), TIFF hash, display dimensions, and aspect-ratio comparison. Inspect the OOXML package, not just visible captions. The structural auditor verifies decoded TIFF format, single-frame RGB mode, optional LZW compression (`--require-lzw`), exact native dimensions and pixels, and display aspect where a usable DOCX extent exists; an unavailable extent is `UNVERIFIED`.
 
 Gate: the authoritative graphical TOC is current and undistorted; every captioned main/SI figure maps to the exact figure-TIFF inventory; no old, missing, distorted, or orphan figure image remains. The checksum manifest—not the graphical TOC—is the sole complete bundle inventory.
 
@@ -304,11 +306,14 @@ python scripts/audit_submission_bundle.py \
   --qa-receipt REL
 ```
 
-Journal-profile options generalize the same structural audit across journals without weakening fail-closed checks:
+Journal-profile and deliverable options generalize the same structural audit across journals without weakening fail-closed checks:
 
+- **Supporting Information DOCX**: supply `--si-docx REL` or `--no-si-docx`. One choice is required.
 - **Tabular supplement**: supply `--workbook REL` (XLSX), `--data-archive REL` (verified ZIP data archive checked under the `workbook` gate), or `--no-workbook`. Exactly one valid choice is required; omitting all three or combining `--no-workbook` with `--workbook`/`--data-archive` emits `INVALID_INPUT` (exit `1`).
+- **Figure TIFFs**: supply `--tiff-dir REL` or `--no-tiff-dir`, and add `--require-lzw` when `tiff_lzw` compression is mandatory.
 - **Graphical TOC**: supply `--toc REL` (raster or DOCX container) or `--no-toc`. One choice is required; `--no-toc` marks `gates.toc.status` as `NOT_APPLICABLE` instead of failing.
-- **Citation style**: `--citation-style {numeric,author-year}` (default `numeric`). Under `author-year`, the bibliography heading/entry check runs without enforcing `[1]` bracket citation rules, and trailing tables/captions/headings after `References` terminate the bibliography scan cleanly.
+- **Highlights**: optionally supply `--highlights-docx REL` and `--highlights-max-chars N` (default `85`) to validate 3–5 concise bullets; when omitted, `gates.highlights.status` is `NOT_APPLICABLE`.
+- **Citation style**: `--citation-style {numeric,author-year,author-date,auto}` (default `numeric`). Under `author-year`/`author-date`, trailing tables/captions/headings after `References` terminate the bibliography scan cleanly, alphabetical order and duplicates are checked, parenthetical/narrative citations resolve cleanly, and `[0, 1]` math intervals are ignored.
 - **Figure layout policies**: `--figure-placement {inline,legends-only}` (default `inline`; under `legends-only`, main-manuscript captions without embedded images still validate their corresponding standalone TIFFs in `--tiff-dir`) and `--si-tiff-policy {required,embedded-only}` (default `required`; under `embedded-only`, SI figures are audited as embedded DOCX images unless standalone SI TIFFs are also supplied).
 
 `--toc` is a bundle-relative graphical-TOC raster or DOCX path. `--checksum-manifest` is the bundle-relative inventory path. `--qa-receipt` is optional to the CLI but required for publication eligibility. All configured paths must resolve inside the bundle root. The auditor rejects absolute, drive-qualified, escaping, symlinked, or junction-traversing paths; reads Office packages in place; makes no source writes; and emits one JSON receipt to standard output. Store that JSON outside the audited bundle to avoid a circular manifest.

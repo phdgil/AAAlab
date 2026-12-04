@@ -54,12 +54,20 @@ python scripts/audit_submission_bundle.py \
   --qa-receipt <relative-external-qa.json>
 ```
 
-For journals with different packaging conventions, replace `--workbook` with
-`--data-archive <relative-archive.zip>` or `--no-workbook`, replace `--toc`
-with `--no-toc`, and pass `--citation-style author-year`,
-`--figure-placement legends-only`, or `--si-tiff-policy embedded-only` as
-required. Each optional/alternative declaration is explicit and fails closed
+For journals with different packaging conventions, replace `--si-docx`, `--workbook`,
+`--tiff-dir`, or `--toc` with `--no-si-docx`, `--data-archive <relative-archive.zip>`,
+`--no-workbook`, `--no-tiff-dir`, or `--no-toc`, and pass
+`--citation-style {numeric,author-year,author-date,auto}`,
+`--figure-placement {inline,legends-only}`, `--si-tiff-policy {required,embedded-only}`,
+`--require-lzw`, or `--highlights-docx <relative-highlights.docx> --highlights-max-chars 85`
+as required. Each optional/alternative declaration is explicit and fails closed
 with `INVALID_INPUT` when omitted or combined ambiguously.
+
+Companion deterministic checks in `scripts/`:
+
+- `audit_docx.py`: spacing (`--body-only-double-spacing`), plain-black color (`--allow-structured-emphasis`, `--allow-scientific-italics`, `--allow-heading-bold`, `w:val="auto"` black), font family (`--expect-font`), justified prose (`--expect-justified-prose`), comments/tracked changes/jargon, section word-count caps, math-set brace tolerance, and merged-cell empty-paragraph diagnostics.
+- `audit_abbreviations.py`: independent `Abstract` vs `Main Body` vs standalone abbreviation scopes, table/`Notes:` self-containment, and single-use bloat detection (`--allow` for domain terms).
+- `audit_bibliography_metadata.py`: verifies DOI metadata against an offline CrossRef JSON cache (`--crossref-cache`) or live CrossRef REST API (`--live-crossref`), including SICI DOIs containing parentheses.
 
 On PowerShell, use the same arguments on one line or replace each Bash `\`
 continuation with a PowerShell backtick.
@@ -201,12 +209,13 @@ it does not prove that a reviewer claim is true.
 
 ## Regression and structure checks
 
-The bounded unittest suite builds tiny synthetic DOCX, XLSX, PNG, and TIFF
-fixtures. Pillow-dependent cases are explicitly skipped when Pillow is not
-installed.
+The bounded unittest suite (including `test_audit_docx.py` and
+`test_submission_bundle_extensions.py`) builds tiny synthetic DOCX, XLSX, PNG,
+and TIFF fixtures. Pillow-dependent cases are explicitly skipped when Pillow is
+not installed.
 
 ```text
-python -m unittest discover -s scripts -p "test_submission_bundle*.py"
+python -m unittest discover -s scripts -p "test_*.py"
 bash scripts/validate_harness.sh
 pwsh -File scripts/validate_harness.ps1
 ```

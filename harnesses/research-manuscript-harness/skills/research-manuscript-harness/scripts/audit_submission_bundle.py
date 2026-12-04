@@ -17,6 +17,7 @@ import posixpath
 import re
 import stat
 import sys
+import unicodedata
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -33,6 +34,7 @@ STRUCTURAL_GATES = (
     "docx_packages",
     "bibliography",
     "figure_table_references",
+    "highlights",
     "workbook",
     "images",
     "toc",
@@ -88,9 +90,9 @@ A1_RANGE_RE = re.compile(r"\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?$")
 class BundleConfig:
     bundle_root: Path
     main_docx: str
-    si_docx: str
+    si_docx: str | None = None
     workbook: str | None = None
-    tiff_dir: str = ""
+    tiff_dir: str | None = None
     toc: str | None = None
     checksum_manifest: str = ""
     qa_receipt: str | None = None
@@ -98,6 +100,9 @@ class BundleConfig:
     citation_style: str = "numeric"
     figure_placement: str = "inline"
     si_tiff_policy: str = "required"
+    require_lzw: bool = False
+    highlights_docx: str | None = None
+    highlights_max_chars: int = 85
 
 
 class FindingLog:
@@ -650,6 +655,143 @@ def _numeric_citations(
     return citations
 
 
+def _is_author_year_style(citation_style: str) -> bool:
+    return citation_style in {"author-year", "author-date"}
+
+
+_NON_AUTHOR_WORDS = {
+    "january", "february", "march", "april", "may", "june",
+    "july", "august", "september", "october", "november", "december",
+    "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    "figure", "fig", "figures", "table", "tables", "section", "sections",
+    "module", "modules", "appendix", "note", "notes", "version",
+    "accessed", "retrieved", "since", "from", "through", "between",
+    "during", "year", "years", "page", "pp", "study", "studies",
+    "report", "reports", "edition", "series", "corpus", "dataset",
+    "database", "method", "methods", "framework", "summary", "baseline",
+    "model", "models", "search", "protocol", "protocols", "supplementary",
+    "in", "for", "see", "by", "to", "with", "as", "like", "across",
+    "within", "using", "under", "after", "before", "into", "about",
+    "however", "therefore", "moreover", "furthermore", "similarly",
+    "conversely", "notably", "specifically", "where", "while", "although",
+}
+
+_LEADING_PREP_STOPWORDS = {
+    "in", "for", "see", "by", "from", "to", "with", "as", "like",
+    "across", "within", "using", "under", "after", "before", "into",
+    "about", "versus", "vs", "and", "or",
+}
+
+
+def _fold_ascii(text: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch)).casefold()
+
+
+def _normalize_author_key(author_phrase: str) -> str:
+    cleaned = re.sub(r"\s+", " ", author_phrase).strip(" .,;:")
+    return _fold_ascii(cleaned)
+
+
+def _extract_author_date_entry(raw_line: str) -> dict[str, Any] | None:
+    line = raw_line.strip()
+    if not line:
+        return None
+    year_match = (
+        re.search(r"\(((?:19|20)\d{2}[a-z]?)\)", line[:260])
+        or re.search(r",\s*((?:19|20)\d{2}[a-z]?)\s*[.,:]", line[:320])
+        or re.search(r"\b((?:19|20)\d{2}[a-z]?)\b", line[:320])
+    )
+    if not year_match:
+        return None
+    year = year_match.group(1)
+    prefix = line[: year_match.start()].strip()
+    if not prefix or re.match(r"^(?:http|https|doi):", prefix, re.IGNORECASE):
+        return None
+    lead = prefix.split(",", 1)[0].split("(", 1)[0].strip()
+    if " and " in lead and "," not in prefix:
+        lead = lead.split(" and ", 1)[0].strip()
+    author_key = _normalize_author_key(lead)
+    if not author_key or len(author_key) > 64:
+        return None
+    return {
+        "author_key": author_key,
+        "year": year,
+        "sort_key": _fold_ascii(line),
+        "raw": line,
+    }
+
+
+def _author_date_citations(
+    text: str,
+    document_path: str,
+    block_index: int,
+    findings: FindingLog,
+) -> set[tuple[str, str]]:
+    citations: set[tuple[str, str]] = set()
+    dup_pattern = re.compile(
+        r"\b([A-ZÀ-ÖØ-Ý\u0100-\u024F][A-Za-zÀ-ÖØ-öø-ÿ\u0100-\u024F'\-]+(?:\s+[A-ZÀ-ÖØ-Ýa-z\u0100-\u024F][A-Za-zÀ-ÖØ-öø-ÿ\u0100-\u024F'\-]+)?)"
+        r"(?:\s+et\s+al\.?)?\s*\(\s*\1(?:\s+et\s+al\.?)?\s*,\s*((?:19|20)\d{2}[a-z]?)\s*\)"
+    )
+    for m in dup_pattern.finditer(text):
+        findings.add(
+            "bibliography",
+            "blocker",
+            "duplicate_narrative_citation",
+            "An author name is unnecessarily duplicated inside its own narrative parenthetical citation.",
+            path=document_path,
+            details={"block_index": block_index, "citation": m.group(0)},
+        )
+
+    clause_re = re.compile(
+        r"^\s*(?:e\.g\.,?\s+|see\s+also\s+|see\s+|cf\.\s+|reviewed\s+in\s+|for\s+example,?\s+)?"
+        r"([A-ZÀ-ÖØ-Ýa-z\u0100-\u024F][A-Za-zÀ-ÖØ-öø-ÿ\u0100-\u024F'\-\s&.]+?),\s*"
+        r"((?:19|20)\d{2}[a-z]?(?:\s*,\s*(?:19|20)\d{2}[a-z]?)*)\s*$"
+    )
+    for paren_match in re.finditer(r"\(([^()]{4,240})\)", text):
+        inner = paren_match.group(1)
+        if not re.search(r"(?:19|20)\d{2}[a-z]?", inner):
+            continue
+        for clause in inner.split(";"):
+            cm = clause_re.match(clause)
+            if not cm:
+                continue
+            author_part = cm.group(1).strip()
+            first_word = _fold_ascii(author_part.split()[0].strip(",."))
+            if first_word in _NON_AUTHOR_WORDS:
+                continue
+            if "et al" in author_part.casefold():
+                first_author = re.split(r"\bet\s+al\.?", author_part, flags=re.IGNORECASE)[0].strip(" ,")
+            elif " and " in author_part:
+                first_author = author_part.split(" and ", 1)[0].strip(" ,")
+            elif " & " in author_part:
+                first_author = author_part.split(" & ", 1)[0].strip(" ,")
+            else:
+                first_author = author_part.strip(" ,")
+            akey = _normalize_author_key(first_author)
+            if not akey:
+                continue
+            for yr in re.findall(r"(?:19|20)\d{2}[a-z]?", cm.group(2)):
+                citations.add((akey, yr))
+
+    narrative_re = re.compile(
+        r"\b((?:(?:de|van|von|der|den|la|le|da|do|dos|di)\s+){0,2}"
+        r"[A-ZÀ-ÖØ-Ý\u0100-\u024F][A-Za-zÀ-ÖØ-öø-ÿ\u0100-\u024F'\-]+(?:\s+[A-ZÀ-ÖØ-Ý\u0100-\u024F][A-Za-zÀ-ÖØ-öø-ÿ\u0100-\u024F'\-]+)?)"
+        r"(?:\s+(?:et\s+al\.?|and\s+[A-ZÀ-ÖØ-Ý\u0100-\u024F][A-Za-zÀ-ÖØ-öø-ÿ\u0100-\u024F'\-]+))?"
+        r"\s+\(((?:19|20)\d{2}[a-z]?)\)"
+    )
+    for nm in narrative_re.finditer(text):
+        tokens = nm.group(1).strip().split()
+        while len(tokens) > 1 and _fold_ascii(tokens[0]) in _LEADING_PREP_STOPWORDS:
+            tokens.pop(0)
+        cand = " ".join(tokens)
+        if not cand or _fold_ascii(tokens[0]) in _NON_AUTHOR_WORDS:
+            continue
+        citations.add((_normalize_author_key(cand), nm.group(2)))
+
+    return citations
+
+
 def _label_references(
     text: str,
     kind: str,
@@ -785,6 +927,7 @@ def _parse_docx(
     *,
     citation_style: str = "numeric",
     figure_placement: str = "inline",
+    default_style: str | None = None,
 ) -> dict[str, Any]:
     result: dict[str, Any] = {
         "path": relative_path,
@@ -792,7 +935,9 @@ def _parse_docx(
         "citation_style": citation_style,
         "bibliography_numbers": [],
         "bibliography_entry_count": 0,
+        "author_date_entries": [],
         "citations": set(),
+        "author_date_citations": set(),
         "figure_captions": [],
         "table_captions": [],
         "figure_references": set(),
@@ -920,21 +1065,32 @@ def _parse_docx(
 
     heading_index: int | None = None
     for index, block in enumerate(blocks):
-        if not block["in_table"] and block["text"].strip().casefold() in {"references", "bibliography"}:
+        if not block["in_table"] and block["text"].strip().casefold() in {
+            "references",
+            "bibliography",
+            "supplementary references",
+        }:
             heading_index = index
             break
 
     bibliography_entry_indexes: set[int] = set()
-    if citation_style == "author-year":
+    detected_style = citation_style if citation_style != "auto" else (default_style or "numeric")
+    if _is_author_year_style(citation_style):
         entry_count = 0
+        ad_entries: list[dict[str, Any]] = []
         if heading_index is not None:
             for index, block in enumerate(blocks[heading_index + 1 :], start=heading_index + 1):
                 if _is_post_bibliography_boundary(block):
                     break
-                if block["text"].strip():
+                raw_txt = block["text"].strip()
+                if raw_txt:
                     bibliography_entry_indexes.add(index)
                     entry_count += 1
+                    parsed_ad = _extract_author_date_entry(raw_txt)
+                    if parsed_ad is not None:
+                        ad_entries.append(parsed_ad)
             result["bibliography_entry_count"] = entry_count
+            result["author_date_entries"] = ad_entries
             if not entry_count:
                 findings.add(
                     "bibliography",
@@ -943,6 +1099,30 @@ def _parse_docx(
                     "A bibliography heading exists but no entries were found.",
                     path=relative_path,
                 )
+            elif ad_entries:
+                sort_keys = [e["sort_key"] for e in ad_entries]
+                if sort_keys != sorted(sort_keys):
+                    findings.add(
+                        "bibliography",
+                        "blocker",
+                        "bibliography_not_alphabetical",
+                        "Author-date bibliography entries are not in alphabetical order.",
+                        path=relative_path,
+                    )
+                seen_ad: dict[tuple[str, str], int] = {}
+                for e in ad_entries:
+                    k = (e["author_key"], e["year"])
+                    seen_ad[k] = seen_ad.get(k, 0) + 1
+                dups = [f"{a} ({y})" for (a, y), cnt in sorted(seen_ad.items()) if cnt > 1]
+                if dups:
+                    findings.add(
+                        "bibliography",
+                        "blocker",
+                        "duplicate_author_date_entry",
+                        "Duplicate author-date keys exist without year disambiguation suffixes (a, b).",
+                        path=relative_path,
+                        details={"keys": dups},
+                    )
         elif kind == "main":
             findings.add(
                 "bibliography",
@@ -952,9 +1132,10 @@ def _parse_docx(
                 path=relative_path,
             )
     else:
+        ad_entries = []
+        literal_numbers: list[int] = []
+        automatic_entries = 0
         if heading_index is not None:
-            literal_numbers: list[int] = []
-            automatic_entries = 0
             for index, block in enumerate(blocks[heading_index + 1 :], start=heading_index + 1):
                 if _is_post_bibliography_boundary(block):
                     break
@@ -965,10 +1146,23 @@ def _parse_docx(
                 elif block["num_id"] and block["text"].strip():
                     bibliography_entry_indexes.add(index)
                     automatic_entries += 1
+            if not literal_numbers and automatic_entries == 0 and citation_style == "auto":
+                for index, block in enumerate(blocks[heading_index + 1 :], start=heading_index + 1):
+                    if _is_post_bibliography_boundary(block):
+                        break
+                    raw_txt = block["text"].strip()
+                    if not raw_txt:
+                        continue
+                    parsed_ad = _extract_author_date_entry(raw_txt)
+                    if parsed_ad is not None:
+                        bibliography_entry_indexes.add(index)
+                        ad_entries.append(parsed_ad)
             if literal_numbers:
+                detected_style = "numeric"
                 result["bibliography_numbers"] = literal_numbers
                 result["bibliography_entry_count"] = len(literal_numbers)
             if automatic_entries:
+                detected_style = "numeric"
                 result["bibliography_entry_count"] += automatic_entries
                 findings.add(
                     "bibliography",
@@ -978,6 +1172,33 @@ def _parse_docx(
                     path=relative_path,
                     details={"entry_count": automatic_entries},
                 )
+            elif ad_entries and not literal_numbers:
+                detected_style = "author-date"
+                result["bibliography_entry_count"] = len(ad_entries)
+                result["author_date_entries"] = ad_entries
+                sort_keys = [e["sort_key"] for e in ad_entries]
+                if sort_keys != sorted(sort_keys):
+                    findings.add(
+                        "bibliography",
+                        "blocker",
+                        "bibliography_not_alphabetical",
+                        "Author-date bibliography entries are not in alphabetical order.",
+                        path=relative_path,
+                    )
+                seen_ad = {}
+                for e in ad_entries:
+                    k = (e["author_key"], e["year"])
+                    seen_ad[k] = seen_ad.get(k, 0) + 1
+                dups = [f"{a} ({y})" for (a, y), cnt in sorted(seen_ad.items()) if cnt > 1]
+                if dups:
+                    findings.add(
+                        "bibliography",
+                        "blocker",
+                        "duplicate_author_date_entry",
+                        "Duplicate author-date keys exist without year disambiguation suffixes (a, b).",
+                        path=relative_path,
+                        details={"keys": dups},
+                    )
             elif not literal_numbers:
                 findings.add(
                     "bibliography",
@@ -987,6 +1208,16 @@ def _parse_docx(
                     path=relative_path,
                 )
 
+    result["citation_style"] = detected_style
+
+    if _is_author_year_style(detected_style):
+        for index, block in enumerate(blocks, start=1):
+            if index - 1 in bibliography_entry_indexes:
+                continue
+            result["author_date_citations"].update(
+                _author_date_citations(block["text"], relative_path, index, findings)
+            )
+    else:
         for index, block in enumerate(blocks, start=1):
             if index - 1 in bibliography_entry_indexes:
                 continue
@@ -1788,12 +2019,15 @@ def _decode_standalone_tiff(
     identifier: str,
     tiff_relative: str,
     findings: FindingLog,
+    *,
+    require_lzw: bool = False,
 ) -> dict[str, Any] | None:
     try:
         with image_cls.open(tiff_path) as tiff_image:
             tiff_image.load()
             tiff_format = (tiff_image.format or "").upper()
             tiff_mode = tiff_image.mode
+            tiff_compression = tiff_image.info.get("compression")
             tiff_size = tuple(tiff_image.size)
             tiff_frames = int(getattr(tiff_image, "n_frames", 1))
             tiff_native_pixels = hashlib.sha256(tiff_image.tobytes()).hexdigest()
@@ -1829,6 +2063,15 @@ def _decode_standalone_tiff(
             path=tiff_relative,
             details={"figure_id": identifier, "tiff_mode": tiff_mode},
         )
+    if require_lzw and tiff_compression != "tiff_lzw":
+        findings.add(
+            "images",
+            "blocker",
+            "non_lzw_tiff",
+            "A corresponding submission TIFF does not use required LZW compression.",
+            path=tiff_relative,
+            details={"figure_id": identifier, "compression": tiff_compression},
+        )
     if tiff_frames != 1:
         findings.add(
             "images",
@@ -1841,6 +2084,7 @@ def _decode_standalone_tiff(
     return {
         "format": tiff_format,
         "mode": tiff_mode,
+        "compression": tiff_compression,
         "size": tiff_size,
         "frames": tiff_frames,
         "native_pixels": tiff_native_pixels,
@@ -1856,6 +2100,8 @@ def _check_images(
     *,
     figure_placement: str = "inline",
     si_tiff_policy: str = "required",
+    require_lzw: bool = False,
+    expect_tiffs: bool = True,
 ) -> list[dict[str, Any]]:
     def _caption_doc_kind(caption: dict[str, Any]) -> str:
         return str(
@@ -1869,14 +2115,15 @@ def _check_images(
         for caption in captions
         if not (si_tiff_policy == "embedded-only" and _caption_doc_kind(caption) == "si")
     }
-    for identifier in sorted(required_tiff_ids - set(tiffs_by_identifier)):
-        findings.add(
-            "images",
-            "blocker",
-            "missing_tiff",
-            "A captioned figure has no corresponding TIFF file.",
-            details={"figure_id": identifier},
-        )
+    if expect_tiffs:
+        for identifier in sorted(required_tiff_ids - set(tiffs_by_identifier)):
+            findings.add(
+                "images",
+                "blocker",
+                "missing_tiff",
+                "A captioned figure has no corresponding TIFF file.",
+                details={"figure_id": identifier},
+            )
     for identifier in sorted(set(tiffs_by_identifier) - known_caption_ids):
         findings.add(
             "images",
@@ -1911,7 +2158,9 @@ def _check_images(
             if tiff_path is None:
                 continue
             tiff_relative = tiff_path.relative_to(root).as_posix()
-            tiff_info = _decode_standalone_tiff(Image, tiff_path, identifier, tiff_relative, findings)
+            tiff_info = _decode_standalone_tiff(
+                Image, tiff_path, identifier, tiff_relative, findings, require_lzw=require_lzw
+            )
             if tiff_info is None:
                 continue
             image_receipts.append(
@@ -1928,6 +2177,7 @@ def _check_images(
                     "tiff_sha256": _sha256_file(tiff_path),
                     "tiff_format": tiff_info["format"],
                     "tiff_mode": tiff_info["mode"],
+                    "tiff_compression": tiff_info["compression"],
                     "tiff_native_pixel_sha256": tiff_info["native_pixels"],
                     "native_pixels": list(tiff_info["size"]),
                     "canonical_rgb_pixel_sha256": tiff_info["canonical_pixels"],
@@ -1992,7 +2242,9 @@ def _check_images(
         embedded = images[0]
         tiff_relative = tiff_path.relative_to(root).as_posix()
         docx_info = _decode_docx_embedded_image(Image, embedded, identifier, tiff_relative, findings)
-        tiff_info = _decode_standalone_tiff(Image, tiff_path, identifier, tiff_relative, findings)
+        tiff_info = _decode_standalone_tiff(
+            Image, tiff_path, identifier, tiff_relative, findings, require_lzw=require_lzw
+        )
         if docx_info is None or tiff_info is None:
             continue
         docx_size = docx_info["size"]
@@ -2047,6 +2299,7 @@ def _check_images(
                 "tiff_sha256": _sha256_file(tiff_path),
                 "tiff_format": tiff_info["format"],
                 "tiff_mode": tiff_info["mode"],
+                "tiff_compression": tiff_info["compression"],
                 "tiff_native_pixel_sha256": tiff_info["native_pixels"],
                 "native_pixels": list(docx_size),
                 "canonical_rgb_pixel_sha256": docx_info["canonical_pixels"],
@@ -2823,6 +3076,59 @@ def _check_qa_receipt(
     return base_result
 
 
+def _check_highlights(
+    path: Path,
+    relative_path: str,
+    max_chars: int,
+    findings: FindingLog,
+) -> dict[str, Any]:
+    bullets: list[str] = []
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            _inspect_zip_members(zf, relative_path, "highlights", findings)
+            document = _read_xml(zf, "word/document.xml", relative_path, "highlights", findings)
+            if document is None:
+                return {"path": relative_path, "bullets": [], "max_chars": max_chars}
+            body = document.find(f"{{{W_NS}}}body")
+            if body is None:
+                findings.add("highlights", "blocker", "missing_highlights_body", "Highlights DOCX has no document body.", path=relative_path)
+                return {"path": relative_path, "bullets": [], "max_chars": max_chars}
+            for paragraph in body.findall(f"./{{{W_NS}}}p"):
+                txt = _paragraph_text(paragraph).strip()
+                if not txt or txt.casefold() in {"highlights", "research highlights"}:
+                    continue
+                bullets.append(txt)
+    except (zipfile.BadZipFile, OSError):
+        findings.add("highlights", "blocker", "invalid_highlights_docx", "Highlights DOCX is not a readable ZIP package.", path=relative_path)
+        return {"path": relative_path, "bullets": [], "max_chars": max_chars}
+
+    if not (3 <= len(bullets) <= 5):
+        findings.add(
+            "highlights",
+            "blocker",
+            "highlights_count_out_of_range",
+            "Highlights must contain 3 to 5 bullet points.",
+            path=relative_path,
+            details={"count": len(bullets)},
+        )
+    over_limit = [{"index": i + 1, "length": len(b)} for i, b in enumerate(bullets) if len(b) > max_chars]
+    if over_limit:
+        findings.add(
+            "highlights",
+            "blocker",
+            "highlight_exceeds_char_limit",
+            f"One or more highlight bullets exceed the {max_chars}-character limit.",
+            path=relative_path,
+            details={"violations": over_limit, "max_chars": max_chars},
+        )
+    return {
+        "path": relative_path,
+        "count": len(bullets),
+        "lengths": [len(b) for b in bullets],
+        "max_chars": max_chars,
+    }
+
+
 def _public_document(document: dict[str, Any]) -> dict[str, Any]:
     return {
         "path": document["path"],
@@ -2830,7 +3136,9 @@ def _public_document(document: dict[str, Any]) -> dict[str, Any]:
         "citation_style": document.get("citation_style", "numeric"),
         "bibliography_numbers": document["bibliography_numbers"],
         "bibliography_entry_count": document.get("bibliography_entry_count", len(document["bibliography_numbers"])),
+        "author_date_entry_count": len(document.get("author_date_entries", [])),
         "numeric_citations": sorted(document["citations"]),
+        "author_date_citation_count": len(document.get("author_date_citations", [])),
         "figure_captions": [
             {"id": caption["id"], "block_index": caption["block_index"], "image_count": len(caption["images"])}
             for caption in document["figure_captions"]
@@ -2856,6 +3164,7 @@ def _finalize_receipt(
     qa_result: dict[str, Any] | None,
     *,
     data_archive: dict[str, Any] | None = None,
+    highlights: dict[str, Any] | None = None,
     audit_profile: dict[str, str] | None = None,
     not_applicable_gates: Iterable[str] = (),
 ) -> dict[str, Any]:
@@ -2913,6 +3222,7 @@ def _finalize_receipt(
         "excluded_office_locks": excluded_locks,
         "documents": [_public_document(document) for document in documents],
         "workbook": public_workbook,
+        "highlights": highlights,
         "data_archive": data_archive,
         "images": {
             "tiff_paths": tiff_paths,
@@ -2937,6 +3247,7 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
     inputs: dict[str, str | None] = {
         "main_docx": None,
         "si_docx": None,
+        "highlights_docx": None,
         "workbook": None,
         "data_archive": None,
         "tiff_dir": None,
@@ -2950,6 +3261,8 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
         "si_tiff_policy": config.si_tiff_policy,
     }
     not_applicable_gates: list[str] = []
+    if config.highlights_docx is None:
+        not_applicable_gates.append("highlights")
     if config.workbook is None and config.data_archive is None:
         not_applicable_gates.append("workbook")
     if config.toc is None:
@@ -2959,6 +3272,7 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
     excluded_locks: list[str] = []
     documents: list[dict[str, Any]] = []
     workbook_result: dict[str, Any] | None = None
+    highlights_result: dict[str, Any] | None = None
     data_archive_result: dict[str, Any] | None = None
     image_receipts: list[dict[str, Any]] = []
     tiff_paths: list[str] = []
@@ -2966,7 +3280,7 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
     manifest_result: dict[str, Any] | None = None
     qa_result: dict[str, Any] | None = None
 
-    if config.citation_style not in {"numeric", "author-year"}:
+    if config.citation_style not in {"numeric", "author-year", "author-date", "auto"}:
         findings.add("path_safety", "blocker", "invalid_audit_profile", "Unsupported citation_style option.")
     if config.figure_placement not in {"inline", "legends-only"}:
         findings.add("path_safety", "blocker", "invalid_audit_profile", "Unsupported figure_placement option.")
@@ -2982,8 +3296,8 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
         return _finalize_receipt(
             findings, inputs, inventory, excluded_locks, documents, workbook_result,
             image_receipts, tiff_paths, toc_result, manifest_result, qa_result,
-            data_archive=data_archive_result, audit_profile=audit_profile,
-            not_applicable_gates=not_applicable_gates,
+            data_archive=data_archive_result, highlights=highlights_result,
+            audit_profile=audit_profile, not_applicable_gates=not_applicable_gates,
         )
     try:
         root = root_input.resolve(strict=True)
@@ -2993,16 +3307,20 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
         return _finalize_receipt(
             findings, inputs, inventory, excluded_locks, documents, workbook_result,
             image_receipts, tiff_paths, toc_result, manifest_result, qa_result,
-            data_archive=data_archive_result, audit_profile=audit_profile,
-            not_applicable_gates=not_applicable_gates,
+            data_archive=data_archive_result, highlights=highlights_result,
+            audit_profile=audit_profile, not_applicable_gates=not_applicable_gates,
         )
 
     path_specs: dict[str, tuple[str, str, bool, str]] = {
         "main_docx": (config.main_docx, "file", False, "path_safety"),
-        "si_docx": (config.si_docx, "file", False, "path_safety"),
-        "tiff_dir": (config.tiff_dir, "directory", True, "path_safety"),
         "checksum_manifest": (config.checksum_manifest, "file", False, "path_safety"),
     }
+    if config.si_docx is not None:
+        path_specs["si_docx"] = (config.si_docx, "file", False, "path_safety")
+    if config.highlights_docx is not None:
+        path_specs["highlights_docx"] = (config.highlights_docx, "file", False, "path_safety")
+    if config.tiff_dir is not None:
+        path_specs["tiff_dir"] = (config.tiff_dir, "directory", True, "path_safety")
     if config.workbook is not None:
         path_specs["workbook"] = (config.workbook, "file", False, "path_safety")
     if config.data_archive is not None:
@@ -3032,17 +3350,18 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
 
     inventory, excluded_locks = _inventory_bundle(root, findings)
 
+    main_style: str | None = None
     if "main_docx" in resolved and inputs["main_docx"]:
-        documents.append(
-            _parse_docx(
-                resolved["main_docx"],
-                inputs["main_docx"],
-                "main",
-                findings,
-                citation_style=config.citation_style,
-                figure_placement=config.figure_placement,
-            )
+        main_doc = _parse_docx(
+            resolved["main_docx"],
+            inputs["main_docx"],
+            "main",
+            findings,
+            citation_style=config.citation_style,
+            figure_placement=config.figure_placement,
         )
+        documents.append(main_doc)
+        main_style = main_doc["citation_style"]
     if "si_docx" in resolved and inputs["si_docx"]:
         documents.append(
             _parse_docx(
@@ -3052,22 +3371,58 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
                 findings,
                 citation_style=config.citation_style,
                 figure_placement=config.figure_placement,
+                default_style=main_style,
             )
+        )
+    if "highlights_docx" in resolved and inputs["highlights_docx"]:
+        highlights_result = _check_highlights(
+            resolved["highlights_docx"],
+            inputs["highlights_docx"],
+            config.highlights_max_chars,
+            findings,
         )
     if "workbook" in resolved and inputs["workbook"]:
         workbook_result = _parse_workbook(resolved["workbook"], inputs["workbook"], findings)
     if "data_archive" in resolved and inputs["data_archive"]:
         data_archive_result = _check_data_archive(resolved["data_archive"], inputs["data_archive"], findings)
 
-    if config.citation_style == "numeric":
-        main_bibliography = set()
-        for document in documents:
-            if document["kind"] == "main":
-                main_bibliography = set(document["bibliography_numbers"])
-                break
-        all_bibliography = set().union(*(set(document["bibliography_numbers"]) for document in documents)) if documents else set()
-        fallback_bibliography = main_bibliography or all_bibliography
-        for document in documents:
+    main_bibliography: set[int] = set()
+    main_ad_keys: set[tuple[str, str]] = set()
+    for document in documents:
+        if document["kind"] == "main":
+            main_bibliography = set(document["bibliography_numbers"])
+            main_ad_keys = {(e["author_key"], e["year"]) for e in document["author_date_entries"]}
+            break
+    all_bibliography = set().union(*(set(document["bibliography_numbers"]) for document in documents)) if documents else set()
+    fallback_bibliography = main_bibliography or all_bibliography
+    all_ad_keys = set().union(*({(e["author_key"], e["year"]) for e in document["author_date_entries"]} for document in documents)) if documents else set()
+    fallback_ad_keys = main_ad_keys or all_ad_keys
+    all_ad_cites = set().union(*(document["author_date_citations"] for document in documents)) if documents else set()
+
+    for document in documents:
+        if _is_author_year_style(document["citation_style"]):
+            available_ad = {(e["author_key"], e["year"]) for e in document["author_date_entries"]} or fallback_ad_keys
+            for author_key, yr in sorted(document["author_date_citations"] - available_ad):
+                findings.add(
+                    "bibliography",
+                    "blocker",
+                    "dangling_author_date_citation",
+                    "An author-date citation does not resolve to a matching bibliography entry.",
+                    path=document["path"],
+                    details={"author": author_key, "year": yr},
+                )
+            for entry in document["author_date_entries"]:
+                entry_key = (entry["author_key"], entry["year"])
+                if entry_key not in all_ad_cites:
+                    findings.add(
+                        "bibliography",
+                        "warning",
+                        "uncited_author_date_reference",
+                        "A bibliography entry has no matching author-date citation across the audited documents.",
+                        path=document["path"],
+                        details={"author": entry["author_key"], "year": entry["year"]},
+                    )
+        else:
             available = set(document["bibliography_numbers"]) or fallback_bibliography
             for number in sorted(document["citations"] - available):
                 findings.add(
@@ -3119,7 +3474,11 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
         findings,
         figure_placement=config.figure_placement,
         si_tiff_policy=config.si_tiff_policy,
+        require_lzw=config.require_lzw,
+        expect_tiffs=(config.tiff_dir is not None),
     )
+    if config.tiff_dir is None and not all_captions:
+        not_applicable_gates.append("images")
 
     if "toc" in resolved and inputs["toc"]:
         main_document = next(
@@ -3143,6 +3502,7 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
         for path in (
             inputs["main_docx"],
             inputs["si_docx"],
+            inputs["highlights_docx"],
             inputs["workbook"],
             inputs["data_archive"],
             inputs["toc"],
@@ -3156,8 +3516,8 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
     return _finalize_receipt(
         findings, inputs, inventory, excluded_locks, documents, workbook_result,
         image_receipts, tiff_paths, toc_result, manifest_result, qa_result,
-        data_archive=data_archive_result, audit_profile=audit_profile,
-        not_applicable_gates=not_applicable_gates,
+        data_archive=data_archive_result, highlights=highlights_result,
+        audit_profile=audit_profile, not_applicable_gates=not_applicable_gates,
     )
 
 
@@ -3197,17 +3557,22 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--bundle-root", required=True, type=Path, help="Bundle directory (the only permitted filesystem scope).")
     parser.add_argument("--main-docx", required=True, help="Bundle-relative main-manuscript DOCX path.")
-    parser.add_argument("--si-docx", required=True, help="Bundle-relative Supporting Information DOCX path.")
+    parser.add_argument("--si-docx", help="Bundle-relative Supporting Information DOCX path (or omit with --no-si-docx).")
+    parser.add_argument("--no-si-docx", action="store_true", help="Explicitly declare that no Supporting Information DOCX is part of this bundle.")
     parser.add_argument("--workbook", help="Bundle-relative Supporting Information workbook path.")
     parser.add_argument("--data-archive", help="Optional bundle-relative ZIP archive containing machine-readable supplementary data.")
     parser.add_argument("--no-workbook", action="store_true", help="Explicitly declare that this submission has no SI workbook or data archive.")
-    parser.add_argument("--tiff-dir", required=True, help="Bundle-relative directory containing figure TIFF files.")
+    parser.add_argument("--tiff-dir", help="Bundle-relative directory containing figure TIFF files (or omit with --no-tiff-dir).")
+    parser.add_argument("--no-tiff-dir", action="store_true", help="Explicitly declare that standalone figure TIFF files are omitted under this contract.")
     parser.add_argument("--toc", help="Bundle-relative graphical TOC raster or DOCX path.")
     parser.add_argument("--no-toc", action="store_true", help="Explicitly declare that the target journal does not use a graphical TOC.")
     parser.add_argument("--checksum-manifest", required=True, help="Bundle-relative SHA-256 manifest path.")
-    parser.add_argument("--citation-style", choices=("numeric", "author-year"), default="numeric", help="Citation and bibliography mode (default: numeric).")
+    parser.add_argument("--citation-style", choices=("numeric", "author-year", "author-date", "auto"), default="numeric", help="Citation and bibliography mode (default: numeric).")
     parser.add_argument("--figure-placement", choices=("inline", "legends-only"), default="inline", help="Expected main-manuscript figure placement (default: inline).")
     parser.add_argument("--si-tiff-policy", choices=("required", "embedded-only"), default="required", help="Standalone TIFF policy for Supporting Information figures (default: required).")
+    parser.add_argument("--require-lzw", action="store_true", help="Require LZW compression (tiff_lzw) on all submission figure TIFFs.")
+    parser.add_argument("--highlights-docx", default=None, help="Optional bundle-relative Highlights DOCX path.")
+    parser.add_argument("--highlights-max-chars", type=int, default=85, help="Maximum allowed characters per highlight bullet (default: 85).")
     parser.add_argument("--qa-receipt", help="Optional bundle-relative external-QA JSON receipt path.")
     return parser
 
@@ -3216,10 +3581,18 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser = _build_parser()
     try:
         args = parser.parse_args(argv)
+        if args.no_si_docx and args.si_docx:
+            parser.error("Cannot combine --no-si-docx with --si-docx.")
+        if not (args.no_si_docx or args.si_docx):
+            parser.error("One of --si-docx or --no-si-docx is required.")
         if args.no_workbook and (args.workbook or args.data_archive):
             parser.error("Cannot combine --no-workbook with --workbook or --data-archive.")
         if not (args.no_workbook or args.workbook or args.data_archive):
             parser.error("One of --workbook, --data-archive, or --no-workbook is required.")
+        if args.no_tiff_dir and args.tiff_dir:
+            parser.error("Cannot combine --no-tiff-dir with --tiff-dir.")
+        if not (args.no_tiff_dir or args.tiff_dir):
+            parser.error("One of --tiff-dir or --no-tiff-dir is required.")
         if args.no_toc and args.toc:
             parser.error("Cannot combine --no-toc with --toc.")
         if not (args.no_toc or args.toc):
@@ -3242,6 +3615,9 @@ def main(argv: Iterable[str] | None = None) -> int:
             citation_style=args.citation_style,
             figure_placement=args.figure_placement,
             si_tiff_policy=args.si_tiff_policy,
+            require_lzw=args.require_lzw,
+            highlights_docx=args.highlights_docx,
+            highlights_max_chars=args.highlights_max_chars,
         )
     )
     _write_stdout_receipt(receipt)
