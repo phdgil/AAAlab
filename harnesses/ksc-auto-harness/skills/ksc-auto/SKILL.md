@@ -10,7 +10,7 @@ Everything below was checked on the live system on 2026-11-27 unless it says "fr
 ## 0. Hard rules
 
 1. **Never ask for, type, store or log a password or OTP.** KSC login needs a 6-digit OTP plus a password, entered by the human. If there is no shared connection (section 2), stop and ask the human to log in; do not try.
-2. Work only below `/scratch/$USER/<your dir>` on the cluster. Do not touch other directories, other users' jobs or old project folders.
+2. **Store everything under `/scratch/$USER/` — NEVER in `$HOME` (`/home01/$USER`).** On Neuron, `/home01/$USER` (`$HOME`) has a tight hard quota of **64 GB / 100,000 files**, whereas `/scratch/$USER` provides **100 TB / 4,000,000 files** (check live usage with `lfs quota -u "$USER" -h /home01 /scratch`). Keep all project directories, datasets, checkpoints, logs, conda envs/pkgs, project-local wheels (`--target /scratch/$USER/<dir>/pylibs`), and host/container caches (`SINGULARITY_CACHEDIR`, `APPTAINER_CACHEDIR`, `XDG_CACHE_HOME`, `HF_HOME`, `TORCH_HOME`, `PIP_CACHE_DIR`, `MPLCONFIGDIR`, `WANDB_DIR`, `TMPDIR`) under `/scratch/$USER/`. Work only below `/scratch/$USER/<your dir>` on the cluster; do not touch other directories, other users' jobs, or old project folders.
 3. Before every real submission run the dry run (section 5). Submit a short smoke job before any long job.
 4. Stay inside the per-user limits (section 6). Within them, submitting several variants at once is fine and often best.
 5. Do not run heavy work on login nodes (CPU limits apply). Use a job.
@@ -127,8 +127,8 @@ Verified 2026-11-28: partition -> QoS (running/submitted, GPU cap) -> cores per 
 
 `module purge; module load ngc/pytorch:24.12-py3` redefines `python`, `pip`, `conda`, `mpirun` as shell functions that run `singularity run --nv --cleanenv docker://nvcr.io/nvidia/pytorch:24.12-py3 ...` (Python 3.12, torch 2.6.0a0, numpy 1.26.4, scikit-learn 1.5.2, pandas 2.2.2, PyYAML). Consequences:
 
-- `--cleanenv` **drops the host environment** (SLURM_*, OMP_NUM_THREADS, HF_HOME, PYTHONPATH...). Export `SINGULARITYENV_<NAME>=value` for anything python must see.
-- The user site `~/.local/lib/python3.12/site-packages` is visible (PyG 2.7.0, RDKit 2026.03.1, LightGBM 4.6.0 live there). transformers 5.x there is **not importable** under torch 2.6 (`cannot import name 'TransformGetItemToIndex'`). Build a project-local copy instead: `pip install --no-deps --target pylibs transformers==4.51.3 tokenizers==0.21.1 huggingface-hub==0.30.2 safetensors==0.5.3` and `export SINGULARITYENV_PYTHONPATH=$PWD/pylibs`. Do not touch `~/.local` (other projects use it).
+- `--cleanenv` **drops the host environment** (SLURM_*, OMP_NUM_THREADS, HF_HOME, PYTHONPATH...). Export `SINGULARITYENV_<NAME>=value` for anything python must see. Always redirect BOTH host container caches (`SINGULARITY_CACHEDIR`, `SINGULARITY_TMPDIR`, `APPTAINER_CACHEDIR`, `APPTAINER_TMPDIR`) and container paths (`SINGULARITYENV_XDG_CACHE_HOME`, `SINGULARITYENV_XDG_CONFIG_HOME`, `SINGULARITYENV_HF_HOME`, `SINGULARITYENV_TORCH_HOME`, `SINGULARITYENV_PIP_CACHE_DIR`, `SINGULARITYENV_MPLCONFIGDIR`, `SINGULARITYENV_WANDB_DIR`, `SINGULARITYENV_TMPDIR`) to `/scratch/$USER/.cache`, `/scratch/$USER/.config`, and `/scratch/$USER/.tmp` so nothing leaks into `$HOME` (`64 GB / 100,000` files quota).
+- The user site `~/.local/lib/python3.12/site-packages` is visible, but never install new packages into `~/.local` (other projects use it, and `$HOME` has a 64 GB / 100,000-file quota). Build project-local packages under `/scratch/$USER/<dir>/pylibs` instead: `pip install --no-cache-dir --no-deps --target /scratch/$USER/<dir>/pylibs ...` and `export SINGULARITYENV_PYTHONPATH=$PWD/pylibs`. Likewise, if installing Miniconda or conda environments, place them under `/scratch/$USER/miniconda3` with `CONDA_ENVS_PATH=/scratch/$USER/conda_envs` and `CONDA_PKGS_DIRS=/scratch/$USER/conda_pkgs` (never `$HOME/miniconda3`).
 - `torchrun` is not wrapped; use `python -m torch.distributed.run`.
 - Compute nodes have **outbound internet** (PyPI, Hugging Face, GitHub, nvcr.io returned HTTP 200 from a job); the login node too.
 - Alternative route, unverified end to end: `module load conda/pytorch_2.9.1_cuda12`. `module load conda/...` does not give a `conda` command; for a full Miniconda use `source /apps/applications/Miniconda/25.11.1/etc/profile.d/conda.sh` and wrap `conda activate` in `set +u ... set -u` (activate hooks fail under `set -u`).
@@ -147,7 +147,7 @@ Dedicated data-mover nodes (not needed so far, recorded for later; user confirme
 
 FTP is plain text on the wire (password and data readable on the network). Use it only for non-sensitive research data, type the password yourself, and never put it in a script or this skill. An OTP-free path still needs the human's password, so unattended agents cannot use it either; the shared SSH connection is the agent's route.
 
-Scratch is purged: files not accessed for 15 days get a `ToBeDelete_` prefix and are deleted 20-30 days later. `/scratch` was 91% full on 2026-11-27. Copy results you care about off the cluster or into the repo.
+**Storage quotas & purge policy (verified on Neuron):** `/home01/$USER` (`$HOME`) has a hard quota of **64 GB / 100,000 files**, while `/scratch/$USER` provides **100 TB / 4,000,000 files**. Always save files, datasets, checkpoints, conda envs, wheels, and caches under `/scratch/$USER/`. Inspect quotas instantly via Lustre metadata (`lfs quota -u "$USER" -h /home01 /scratch` — avoid slow recursive `du` across large Lustre trees). Scratch is purged: files not accessed for 15 days get a `ToBeDelete_` prefix and are deleted 20-30 days later, so copy results you care about off the cluster or into your repo.
 
 ## 9. Standard loop
 
@@ -166,6 +166,7 @@ Scratch is purged: files not accessed for 15 days get a `ToBeDelete_` prefix and
 |---|---|---|
 | `sbatch: error: ... --comment=... option is required` | Old `--comment pytorch` | Use `field=...;appl=...` from `showappl` |
 | `Jobs must be submitted from /scratch or /appsdata` | Submitting from `$HOME` | `cd /scratch/$USER/...` |
+| `Disk quota exceeded` on `/home01` (`$HOME`) | `$HOME` (`/home01/$USER`) hard limit is only `64 GB / 100,000 files` (filled by `~/.cache`, `~/.singularity`, `~/.conda`, `~/.local`, or data) | Check `lfs quota -u "$USER" -h /home01 /scratch`; store all project files, conda envs, and `--target` wheels under `/scratch/$USER/` (`100 TB / 4M files`), and export host `SINGULARITY_CACHEDIR`/`APPTAINER_CACHEDIR`/`SINGULARITY_TMPDIR` + container `SINGULARITYENV_{XDG_CACHE_HOME,XDG_CONFIG_HOME,HF_HOME,TORCH_HOME,PIP_CACHE_DIR,MPLCONFIGDIR,WANDB_DIR,TMPDIR}` under `/scratch/$USER/{.cache,.config,.tmp}` |
 | Job FAILED 0-1 s, no log | `logs/` missing; CRLF in script (`bad interpreter`); `#PBS` only; `set -u` with module/conda | `mkdir -p logs`, LF, `#SBATCH`, drop `-u` |
 | `CUDA error: out of memory` right at the first GPU op, GPU already full in the job's own `nvidia-smi` | The assigned GPU was occupied by other processes (seen once in April on `cas_v100_2`) | Print `nvidia-smi` at job start; resubmit; prefer the A100 partitions |
 | `cannot import name 'TransformGetItemToIndex'` | transformers 5.x with NGC torch 2.6 | Project-local transformers 4.51.3 via `pylibs` |

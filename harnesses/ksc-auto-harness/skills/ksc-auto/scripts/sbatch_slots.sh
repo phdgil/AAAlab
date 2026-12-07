@@ -52,10 +52,26 @@ TASKFILE="${1:?usage: sbatch ksc/sbatch_slots.sh <taskfile>}"
 module purge
 module load ngc/pytorch:24.12-py3
 
+# Keep all caches, configs, and temp files on /scratch/$USER (never $HOME: 64 GB / 100k-file quota).
+mkdir -p "/scratch/$USER/.cache/huggingface" "/scratch/$USER/.cache/torch" \
+         "/scratch/$USER/.cache/pip" "/scratch/$USER/.cache/matplotlib" \
+         "/scratch/$USER/.cache/singularity" "/scratch/$USER/.config" "/scratch/$USER/.tmp"
+export SINGULARITY_CACHEDIR="/scratch/$USER/.cache/singularity"
+export SINGULARITY_TMPDIR="/scratch/$USER/.tmp"
+export APPTAINER_CACHEDIR="/scratch/$USER/.cache/singularity"
+export APPTAINER_TMPDIR="/scratch/$USER/.tmp"
+
 # --cleanenv drops the host environment; pass what python needs as SINGULARITYENV_<NAME>.
 export SINGULARITYENV_PYTHONUNBUFFERED=1
 export SINGULARITYENV_PYTHONIOENCODING=utf-8
+export SINGULARITYENV_XDG_CACHE_HOME="/scratch/$USER/.cache"
+export SINGULARITYENV_XDG_CONFIG_HOME="/scratch/$USER/.config"
 export SINGULARITYENV_HF_HOME="/scratch/$USER/.cache/huggingface"
+export SINGULARITYENV_TORCH_HOME="/scratch/$USER/.cache/torch"
+export SINGULARITYENV_PIP_CACHE_DIR="/scratch/$USER/.cache/pip"
+export SINGULARITYENV_MPLCONFIGDIR="/scratch/$USER/.cache/matplotlib"
+export SINGULARITYENV_WANDB_DIR="/scratch/$USER/.cache"
+export SINGULARITYENV_TMPDIR="/scratch/$USER/.tmp"
 export SINGULARITYENV_TOKENIZERS_PARALLELISM=false
 export SINGULARITYENV_PYTHONPATH="$PWD:$PWD/pylibs"
 
