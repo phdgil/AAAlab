@@ -65,7 +65,8 @@ fi
 echo "T|ok"
 if [ "$TASKS" = "1" ]; then
   cd "$(eval echo "$WORKDIR")" 2>/dev/null && for f in results/.failed/*; do
-    [ -e "$f" ] && echo "F|$(basename "$f")|$(head -1 "$f" | cut -c1-150)"
+    [ -e "$f" ] || continue
+    echo "F|$(basename "$f")|$(head -1 "$f" | cut -c1-150)"
   done
 fi
 EOF

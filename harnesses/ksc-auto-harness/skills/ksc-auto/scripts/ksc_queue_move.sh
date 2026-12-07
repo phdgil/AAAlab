@@ -32,6 +32,9 @@ PAT="${3:?regex of the lines to move}"
   cat <<'EOF'
 case "$WORKDIR" in /*) ;; *) WORKDIR="/scratch/$USER/$WORKDIR" ;; esac
 cd "$WORKDIR" || { echo "no such directory: $WORKDIR"; exit 1; }
+set -eu
+exec 9>>"$QUEUE.writer.lock"
+flock -x 9
 [ -s "$QUEUE" ] || { echo "queue $QUEUE is missing or empty"; exit 1; }
 T=".queue_move.$$"
 : > "$T.nums"

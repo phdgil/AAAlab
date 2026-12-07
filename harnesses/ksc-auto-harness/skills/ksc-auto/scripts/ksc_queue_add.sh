@@ -39,7 +39,12 @@ NEW="${3:?local lines file}"
   cat <<'EOF'
 case "$WORKDIR" in /*) ;; *) WORKDIR="/scratch/$USER/$WORKDIR" ;; esac
 cd "$WORKDIR" || { echo "no such directory: $WORKDIR"; exit 1; }
-mkdir -p "$(dirname "$QUEUE")"; [ -e "$QUEUE" ] || : > "$QUEUE"
+set -eu
+mkdir -p "$(dirname "$QUEUE")"
+# All editors lock the same stable inode while reading and replacing this queue.
+exec 9>>"$QUEUE.writer.lock"
+flock -x 9
+[ -e "$QUEUE" ] || : > "$QUEUE"
 T=".queue_add.$$"
 cat > "$T.in" <<'__KSC_LINES__'
 EOF
