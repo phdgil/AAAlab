@@ -31,6 +31,7 @@ Make every main-text, Supporting Information (SI), and graphical-TOC figure or t
 ## Numerical and scope integrity
 
 - Copy metric values and displayed precision exactly from the authority-frozen evidence. Do not silently round, recompute, interpolate, or replace them with values from an older summary.
+- Render mathematical exponents in figure titles, axis labels, legends, annotations, and table cells using true typographic superscripts (never raw ASCII `^` such as `10^-6` or `2^3`, and never raw `e-5`), and exclude internal repository semver tags (`vX.Y.Z`) from figure art describing a newly introduced method.
 - Label evidence honestly as full-fit/descriptive, held-out, positive-only recovery or concordance, or consistency analysis. Never present positive-only evidence as specificity or full external classification validation, and never blend scopes in one unlabeled series.
 - Do not add software-development timelines, release chronology, or implementation dates as scientific evidence or as a substitute for reproducibility detail.
 

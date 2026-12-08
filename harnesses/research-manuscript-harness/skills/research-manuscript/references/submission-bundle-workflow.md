@@ -107,8 +107,10 @@ Build an occurrence-level dependency map for claims, names, figures, tables, cit
 - main text, fields, captions, cross-references, headers, and footers;
 - SI prose, captions, tables, and cross-references;
 - workbook sheet names, title cells, formulas, defined names, charts, validation rules, and internal links;
-- cover letter and graphical-TOC text or graphics;
+- cover letter, highlights, signed author/content verification forms, English-editing certificate, submission guide/notes, and graphical-TOC text or graphics;
 - standalone TIFF/PDF filenames and the checksum manifest.
+
+For every title, running-title, or method-name update, execute **Atomic Title & Metadata Propagation**: update every listed companion file in the same revision pass so no companion document retains a superseded title or internal method version tag (`vX.Y.Z`). Verify cross-document title parity via `scripts/audit_submission_bundle.py --check-title-sync --cover-docx ... --title-sync-doc ...`.
 
 For every rename, keep a simultaneous `old -> new` mapping. Apply the complete mapping as one coordinated change; do not rename prose first and leave formulas or captions stale. Verify that no unintended old occurrence remains, formulas still resolve without `#REF!`, quoted sheet references are valid, title cells match their sheets, and captions/cross-references match the final objects. If an old term must remain in historical literature or quoted evidence, record the exception.
 
@@ -315,6 +317,7 @@ Journal-profile and deliverable options generalize the same structural audit acr
 - **Highlights**: optionally supply `--highlights-docx REL` and `--highlights-max-chars N` (default `85`) to validate 3–5 concise bullets; when omitted, `gates.highlights.status` is `NOT_APPLICABLE`.
 - **Citation style**: `--citation-style {numeric,author-year,author-date,auto}` (default `numeric`). Under `author-year`/`author-date`, trailing tables/captions/headings after `References` terminate the bibliography scan cleanly, alphabetical order and duplicates are checked, parenthetical/narrative citations resolve cleanly, and `[0, 1]` math intervals are ignored.
 - **Figure layout policies**: `--figure-placement {inline,legends-only}` (default `inline`; under `legends-only`, main-manuscript captions without embedded images still validate their corresponding standalone TIFFs in `--tiff-dir`) and `--si-tiff-policy {required,embedded-only}` (default `required`; under `embedded-only`, SI figures are audited as embedded DOCX images unless standalone SI TIFFs are also supplied).
+- **Cross-document title synchronization (`gates.title_sync`)**: optionally pass `--check-title-sync`, `--cover-docx REL`, `--title-sync-doc REL` (repeatable for `.docx`, `.md`, or `.txt` companion files such as submission guides), and `--expected-title TEXT` (auto-inferred from `--main-docx` when omitted) to verify the authoritative manuscript title matches identically across main, SI, cover letter, and companion documents; when omitted, `gates.title_sync.status` is `NOT_APPLICABLE`.
 
 `--toc` is a bundle-relative graphical-TOC raster or DOCX path. `--checksum-manifest` is the bundle-relative inventory path. `--qa-receipt` is optional to the CLI but required for publication eligibility. All configured paths must resolve inside the bundle root. The auditor rejects absolute, drive-qualified, escaping, symlinked, or junction-traversing paths; reads Office packages in place; makes no source writes; and emits one JSON receipt to standard output. Store that JSON outside the audited bundle to avoid a circular manifest.
 
@@ -492,6 +495,14 @@ Readiness and publication states are independent evidence-backed fields:
 - `github_assets`: records separately verified GitHub release assets and their hashes; a pushed source commit is not an asset release.
 
 Do not perform external submission or publication without the required user authorization and credentials.
+
+### Portal Packaging and Pre-Approval Safeguards
+
+When assisting with an interactive web submission portal (such as Editorial Manager or ScholarOne):
+
+- **ZIP archive auto-unpacking**: many submission portals automatically unpack `.zip` uploads and reject contained machine-readable `.csv`/`.json` files or trigger warning alerts. Keep the human-readable Supporting Information PDF self-contained (summary methodology, supplementary tables/figures, and parameter definitions) and pair it with an explicit public repository URL + immutable commit hash/DOI note in both the manuscript Availability section and portal Comments.
+- **Pre-build verification**: before triggering the portal's PDF build (`Build PDF for Approval`), confirm article type / Special Issue selection, exact author order and salutations, verified institutional affiliations (`Ringgold`/ROR/ISNI) and email addresses for every co-author, verified funder registry ID and grant/award number, and exact title alignment on any uploaded English-editing certificate or verification form.
+- **Hard stop before final approval**: stop immediately after the portal builds the compiled submission PDF (`Needs Approval`), detach automation without clicking final `Approve Submission`, and hand off the compiled submission inspection checklist to the human corresponding author.
 
 ## Final publication receipt
 

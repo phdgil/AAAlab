@@ -11,7 +11,8 @@ Use it when a change in one artifact can make another stale: renamed analyses, r
 - Latest author edits preserved, with targeted DOCX changes that retain run/paragraph styles, breaks, fields, and table pagination unless normalization is authorized.
 - Complementary SI that adds explanation and reproducibility detail rather than repeating the main text.
 - Authorized workbook keep/merge/move/drop decisions, substantive sheets ordered by first main citation, and retained full precision, formulas, SMARTS or equivalent structures, and provenance.
-- Simultaneous old-to-new mappings across main/SI text, captions, sheet names, title cells, formulas, graphical TOC, filenames, and derivatives.
+- Simultaneous old-to-new mappings (including atomic title propagation) across main/SI text, captions, cover letter, verification forms, editing certificates, companion guides, sheet names, title cells, formulas, graphical TOC, filenames, and derivatives.
+- Publication-polish checks for constructive non-negative titles, debut-method version hygiene (no internal semver tags such as `vX.Y.Z` outside Availability/References), true superscript exponents (no raw `^` such as `10^-6`), and italicized Latin phrases (*in vitro*, *in vivo*, *in silico*, etc.).
 - Separate citation-numbering and semantic source-topic review.
 - Figure rendering from fixed hashed data without rescoring or refitting. The requested real provider is used—including Codex CLI image generation when requested—or the task blocks; generation is never faked or silently replaced with a code-drawn substitute.
 - Coordinated replacement and rendered inspection of the journal's graphical TOC raster or DOCX container and, for a DOCX container, its authoritative embedded image.
@@ -123,10 +124,10 @@ Use $research-manuscript-harness to prepare one submission bundle from the lates
 
 ## Automated structural audit
 
-- `scripts/audit_docx.py`: per-DOCX typography/structure helper (supporting `--body-only-double-spacing`, `--allow-structured-emphasis`, `--allow-scientific-italics`, `--allow-heading-bold`, `--expect-font`, `--expect-justified-prose`, `--fail-on-word-comments`, `--fail-on-tracked-changes`, `--check-jargon`/`--fail-on-jargon`, math-set brace tolerance, merged-cell empty-paragraph warnings, and section word-count caps).
+- `scripts/audit_docx.py`: per-DOCX typography/structure helper (supporting `--body-only-double-spacing`, `--allow-structured-emphasis`, `--allow-scientific-italics`, `--allow-heading-bold`, `--expect-font`, `--expect-justified-prose`, `--fail-on-word-comments`, `--fail-on-tracked-changes`, `--check-jargon`/`--fail-on-jargon`, `--check-title`/`--fail-on-title-issues`, `--check-superscripts`/`--fail-on-raw-carets`, `--check-latin-italics`/`--fail-on-unitalicized-latin`, `--check-version-leakage`/`--fail-on-version-leakage`, `--check-publication-polish`/`--fail-on-publication-polish`, math-set brace tolerance, merged-cell empty-paragraph warnings, and section word-count caps).
 - `scripts/audit_abbreviations.py`: scoped terminology auditor (`Abstract` vs `Main Body` vs standalone docs vs self-contained table notes and single-use bloat detection).
 - `scripts/audit_bibliography_metadata.py`: CrossRef REST API / offline JSON cache verifier for DOI first-author surname, publication year, title, and volume consistency.
-- `scripts/audit_submission_bundle.py`: cross-package path, inventory, manifest, citation (`numeric`, `author-year`, `author-date`, or `auto`), highlights, RGB/LZW raster, and external-receipt checks; neither tool replaces independent review.
+- `scripts/audit_submission_bundle.py`: cross-package path, inventory, manifest, citation (`numeric`, `author-year`, `author-date`, or `auto`), highlights, title synchronization (`--check-title-sync`, `--cover-docx`, `--title-sync-doc`, `--expected-title`), RGB/LZW raster, and external-receipt checks; neither tool replaces independent review.
 
 `audit_submission_bundle.py` uses the Python standard library for DOCX/XLSX package, XML, JSON, path, SHA-256, citation, reference, and manifest checks. Pillow is its sole optional import; when relevant figure or graphical-TOC pixels cannot be inspected because Pillow is missing, the structural gate is `UNVERIFIED` and the command exits nonzero.
 

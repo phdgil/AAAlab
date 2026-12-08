@@ -64,6 +64,196 @@ SECTION_HEADING_RE = re.compile(
     re.IGNORECASE,
 )
 LEAD_IN_LABEL_RE = re.compile(r"^[A-Z][A-Za-z0-9 ()/\-]{1,40}[.:]\s*$")
+URL_STRIP_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+TITLE_METADATA_PREFIX_RE = re.compile(
+    r"^\s*(?:running\s+title|short\s+title|article\s+type|manuscript\s+type|original\s+(?:research\s+)?article|research\s+article|brief\s+report|review\s+article|letter\s+to\s+the\s+editor)\b",
+    re.IGNORECASE,
+)
+NEGATIVE_TITLE_TERMS_RE = re.compile(
+    r"\b(?:limit(?:s|ed|ation|ations)?|fail(?:s|ed|ure|ures|ing)?|cannot|can't|inabilit(?:y|ies)|lack(?:s|ed|ing)?|shortcoming(?:s)?|weakness(?:es)?|pitfall(?:s)?|deficienc(?:y|ies)|flaw(?:s|ed)?|unable|broken|inadequa(?:te|cy))\b",
+    re.IGNORECASE,
+)
+METROLOGY_LIMIT_EXEMPT_RE = re.compile(
+    r"\b(?:(?:detection|quantification|quantitation|confidence|exposure|threshold|tolerance|regulatory|upper|lower|reporting)\s+limits?|limits?\s+of\s+(?:detection|quantification|quantitation|agreement|blank))\b",
+    re.IGNORECASE,
+)
+RAW_CARET_EXPONENT_RE = re.compile(
+    r"(?:\([^()\s]+\)|[A-Za-z0-9\u0370-\u03FFµ]+)\s*\^\s*(?:\{[^{}\s]+\}|\([^()\s]+\)|[+-]?\d+(?:\.\d+)?|[+-]?[A-Za-z](?:[A-Za-z0-9_+-]*)?)"
+)
+DEFAULT_ITALIC_LATIN_TERMS = (
+    "in vitro",
+    "in vivo",
+    "in silico",
+    "ex vivo",
+    "in situ",
+    "in utero",
+    "de novo",
+)
+INTERNAL_SEMVER_RE = re.compile(
+    r"\bv\d+\.\d+(?:\.\d+)?(?:[-+][A-Za-z0-9._-]+)?\b",
+    re.IGNORECASE,
+)
+AVAILABILITY_HEADING_RE = re.compile(
+    r"^\s*(?:\d+(?:\.\d+)*\.?\s+)?(?:data|code|software)(?:\s+and\s+(?:data|code|software))?\s+availability\b",
+    re.IGNORECASE,
+)
+
+
+def all_header_footer_paragraphs(document: Document):
+    seen_p: set[int] = set()
+    for section in document.sections:
+        for part in (
+            section.header,
+            section.footer,
+            section.first_page_header,
+            section.first_page_footer,
+            section.even_page_header,
+            section.even_page_footer,
+        ):
+            if part is None:
+                continue
+            for paragraph in part.paragraphs:
+                if id(paragraph._p) not in seen_p:
+                    seen_p.add(id(paragraph._p))
+                    yield paragraph
+            seen_cells: set[int] = set()
+            for table in part.tables:
+                for row in table.rows:
+                    for cell in row.cells:
+                        if id(cell._tc) in seen_cells:
+                            continue
+                        seen_cells.add(id(cell._tc))
+                        for paragraph in cell.paragraphs:
+                            if id(paragraph._p) not in seen_p:
+                                seen_p.add(id(paragraph._p))
+                                yield paragraph
+
+
+def detect_raw_caret_exponents(text: str) -> list[str]:
+    """Return raw ASCII caret exponent tokens outside URLs (e.g., 10^-6, 2^3)."""
+    cleaned = URL_STRIP_RE.sub(" ", text)
+    return [match.group(0) for match in RAW_CARET_EXPONENT_RE.finditer(cleaned)]
+
+
+def detect_internal_version_tags(text: str) -> list[str]:
+    """Return semantic version tokens (e.g., v2.2.0) outside URLs."""
+    cleaned = URL_STRIP_RE.sub(" ", text)
+    return [match.group(0) for match in INTERNAL_SEMVER_RE.finditer(cleaned)]
+
+
+def _compile_latin_terms_pattern(terms: Iterable[str]) -> re.Pattern[str] | None:
+    parts: list[str] = []
+    seen: set[str] = set()
+    for raw in terms:
+        term = raw.strip()
+        if not term:
+            continue
+        key = term.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        tokens = term.split()
+        parts.append(r"[\s-]+".join(re.escape(tok) for tok in tokens))
+    if not parts:
+        return None
+    parts.sort(key=len, reverse=True)
+    return re.compile(rf"\b(?:{'|'.join(parts)})\b", re.IGNORECASE)
+
+
+def detect_unitalicized_latin_terms(paragraph, pattern: re.Pattern[str]) -> list[dict[str, str]]:
+    """Detect Latin scientific phrases whose alphabetic characters are not all italicized."""
+    chars: list[str] = []
+    char_italic: list[bool] = []
+    for run in paragraph.runs:
+        rtext = run.text
+        if not rtext:
+            continue
+        is_italic = bool(effective_run_font_value(run, paragraph, "italic"))
+        chars.append(rtext)
+        char_italic.extend([is_italic] * len(rtext))
+    full_text = "".join(chars)
+    if not full_text:
+        return []
+    hits: list[dict[str, str]] = []
+    for match in pattern.finditer(full_text):
+        alpha_indices = [idx for idx in range(match.start(), match.end()) if full_text[idx].isalpha()]
+        if alpha_indices and any(not char_italic[idx] for idx in alpha_indices):
+            hits.append(
+                {
+                    "term": match.group(0),
+                    "excerpt": full_text[max(0, match.start() - 25) : match.end() + 25].strip(),
+                }
+            )
+    return hits
+
+
+def _extract_title_text(document: Document) -> str:
+    """Heuristically extract the manuscript title from the opening paragraphs."""
+    nonempty = [p for p in document.paragraphs if p.text.strip()][:10]
+    for paragraph in nonempty:
+        sname = ((paragraph.style.name if paragraph.style is not None else "") or "").strip().casefold()
+        if sname == "title":
+            return paragraph.text.strip()
+    for paragraph in nonempty:
+        raw = paragraph.text.strip()
+        if re.match(r"^\s*(?:\d+(?:\.\d+)*\.?\s+)?abstract\b", raw, re.IGNORECASE):
+            break
+        if TITLE_METADATA_PREFIX_RE.match(raw):
+            continue
+        if len(raw.split()) >= 3:
+            return raw
+    return nonempty[0].text.strip() if nonempty else ""
+
+
+def _resolve_section_label(paragraph, *, include_availability: bool = False) -> str | None:
+    raw = paragraph.text.strip()
+    if not raw:
+        return None
+    is_heading = _is_structured_heading(paragraph)
+    if include_availability and AVAILABILITY_HEADING_RE.match(raw):
+        after = raw[AVAILABILITY_HEADING_RE.match(raw).end() :].lstrip()
+        has_colon_leadin = after.startswith(":")
+        if is_heading or len(raw.split()) <= 6 or has_colon_leadin:
+            return "availability"
+    match = SECTION_HEADING_RE.match(raw)
+    if not match:
+        return None
+    normalized = re.sub(r"\s+", " ", match.group(1).strip().casefold())
+    after = raw[match.end() :].lstrip()
+    has_colon_leadin = raw[match.end() :].startswith(":") or after.startswith(":")
+    if is_heading or len(raw.split()) <= 6 or has_colon_leadin:
+        if include_availability and normalized in {"data availability", "data and code availability", "code availability"}:
+            return "availability"
+        return normalized
+    return None
+
+
+def _paragraph_section_tags(document: Document) -> dict[int, str | None]:
+    """Map body paragraph XML node ids to normalized section keys (including 'references' and 'availability')."""
+    tags: dict[int, str | None] = {}
+    active_section: str | None = None
+    for paragraph in document.paragraphs:
+        raw = paragraph.text.strip()
+        if active_section == "references" and (
+            _is_caption_paragraph(paragraph)
+            or raw.casefold() in POST_BIBLIOGRAPHY_HEADINGS
+            or (_is_structured_heading(paragraph) and raw.casefold() not in {"references", "bibliography"})
+        ):
+            active_section = None
+        label = _resolve_section_label(paragraph, include_availability=True)
+        if label is not None:
+            if label in {"references", "bibliography"}:
+                active_section = "references"
+                tags[id(paragraph._p)] = "references"
+            elif label == "availability":
+                active_section = "availability"
+                tags[id(paragraph._p)] = "availability"
+            else:
+                active_section = label
+                tags[id(paragraph._p)] = active_section
+            continue
+        tags[id(paragraph._p)] = active_section
+    return tags
 
 
 def all_paragraphs(document: Document):
@@ -377,6 +567,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-abstract-words", type=int)
     parser.add_argument("--max-methods-words", type=int)
     parser.add_argument("--max-total-words-ex-refs", type=int)
+    parser.add_argument("--check-title", action="store_true", help="Flag negative/limitation framing or version tags in the manuscript title.")
+    parser.add_argument("--fail-on-title-issues", action="store_true", help="Treat title framing or version-tag issues as blockers.")
+    parser.add_argument("--title-text", help="Explicit manuscript title override for title checks.")
+    parser.add_argument("--check-superscripts", action="store_true", help="Flag raw caret exponents such as 10^-6 or 2^3 instead of true superscripts.")
+    parser.add_argument("--fail-on-raw-carets", action="store_true", help="Treat raw caret exponents as blockers.")
+    parser.add_argument("--check-latin-italics", action="store_true", help="Flag unitalicized Latin scientific phrases such as in vitro, in vivo, and in silico.")
+    parser.add_argument("--fail-on-unitalicized-latin", action="store_true", help="Treat unitalicized Latin scientific phrases as blockers.")
+    parser.add_argument("--latin-italic-term", action="append", default=[], help="Additional Latin/scientific term requiring italicization (repeatable).")
+    parser.add_argument("--include-references-latin", action="store_true", help="Also check Latin phrase italicization inside References/Bibliography.")
+    parser.add_argument("--check-version-leakage", action="store_true", help="Flag internal semantic version tags such as v2.2.0 outside Availability/References.")
+    parser.add_argument("--fail-on-version-leakage", action="store_true", help="Treat internal version tag leakage as blockers.")
+    parser.add_argument("--check-publication-polish", action="store_true", help="Enable title, superscript, Latin italic, and version-leakage checks as warnings.")
+    parser.add_argument("--fail-on-publication-polish", action="store_true", help="Enable title, superscript, Latin italic, and version-leakage checks as blockers.")
     parser.add_argument("--json-out", type=Path)
     return parser
 
@@ -670,8 +873,124 @@ def audit_docx_file(args: argparse.Namespace) -> dict[str, object]:
         if labels and labels != [chr(ord("A") + offset) for offset in range(len(labels))]:
             findings.append({"severity": "warning", "check": "panel_caption_sequence", "caption": caption})
 
+    detected_title = _extract_title_text(document)
+    polish_warn = bool(getattr(args, "check_publication_polish", False))
+    polish_fail = bool(getattr(args, "fail_on_publication_polish", False))
+    check_title = polish_warn or polish_fail or bool(getattr(args, "check_title", False)) or bool(getattr(args, "fail_on_title_issues", False))
+    title_severity = "blocker" if (polish_fail or getattr(args, "fail_on_title_issues", False)) else "warning"
+    check_carets = polish_warn or polish_fail or bool(getattr(args, "check_superscripts", False)) or bool(getattr(args, "fail_on_raw_carets", False))
+    caret_severity = "blocker" if (polish_fail or getattr(args, "fail_on_raw_carets", False)) else "warning"
+    latin_custom = [t for t in (getattr(args, "latin_italic_term", []) or []) if t and t.strip()]
+    check_latin = (
+        polish_warn
+        or polish_fail
+        or bool(getattr(args, "check_latin_italics", False))
+        or bool(getattr(args, "fail_on_unitalicized_latin", False))
+        or bool(latin_custom)
+    )
+    latin_severity = "blocker" if (polish_fail or getattr(args, "fail_on_unitalicized_latin", False)) else "warning"
+    check_version = polish_warn or polish_fail or bool(getattr(args, "check_version_leakage", False)) or bool(getattr(args, "fail_on_version_leakage", False))
+    version_severity = "blocker" if (polish_fail or getattr(args, "fail_on_version_leakage", False)) else "warning"
+
+    if check_title:
+        effective_title = (getattr(args, "title_text", None) or "").strip() or detected_title
+        if effective_title:
+            masked_title = METROLOGY_LIMIT_EXEMPT_RE.sub(" ", effective_title)
+            neg_matches = [m.group(0) for m in NEGATIVE_TITLE_TERMS_RE.finditer(masked_title)]
+            if neg_matches:
+                findings.append(
+                    {
+                        "severity": title_severity,
+                        "check": "negative_title_framing",
+                        "title": effective_title,
+                        "terms": neg_matches,
+                    }
+                )
+            title_ver_hits = detect_internal_version_tags(effective_title)
+            if title_ver_hits:
+                findings.append(
+                    {
+                        "severity": title_severity,
+                        "check": "version_tag_in_title",
+                        "title": effective_title,
+                        "tags": title_ver_hits,
+                    }
+                )
+
+    section_tags = _paragraph_section_tags(document) if (check_latin or check_version) else {}
+
+    if check_carets:
+        caret_hits = []
+        for idx, paragraph in enumerate(paragraphs):
+            ptxt = paragraph.text.strip()
+            if not ptxt:
+                continue
+            matches = detect_raw_caret_exponents(ptxt)
+            if matches:
+                caret_hits.append({"location": "body_or_table", "paragraph_index": idx, "matches": matches, "excerpt": ptxt[:120]})
+        for idx, paragraph in enumerate(all_header_footer_paragraphs(document)):
+            ptxt = paragraph.text.strip()
+            if not ptxt:
+                continue
+            matches = detect_raw_caret_exponents(ptxt)
+            if matches:
+                caret_hits.append({"location": "header_or_footer", "paragraph_index": idx, "matches": matches, "excerpt": ptxt[:120]})
+        if caret_hits:
+            findings.append(
+                {
+                    "severity": caret_severity,
+                    "check": "raw_caret_exponent",
+                    "hit_count": len(caret_hits),
+                    "hits": caret_hits[:20],
+                }
+            )
+
+    if check_latin:
+        latin_pattern = _compile_latin_terms_pattern(list(DEFAULT_ITALIC_LATIN_TERMS) + latin_custom)
+        include_refs_latin = bool(getattr(args, "include_references_latin", False))
+        latin_hits = []
+        if latin_pattern is not None:
+            for idx, paragraph in enumerate(paragraphs):
+                if not paragraph.text.strip():
+                    continue
+                if not include_refs_latin and section_tags.get(id(paragraph._p)) == "references":
+                    continue
+                for hit in detect_unitalicized_latin_terms(paragraph, latin_pattern):
+                    latin_hits.append({"paragraph_index": idx, **hit})
+        if latin_hits:
+            findings.append(
+                {
+                    "severity": latin_severity,
+                    "check": "unitalicized_latin_term",
+                    "hit_count": len(latin_hits),
+                    "hits": latin_hits[:20],
+                }
+            )
+
+    if check_version:
+        version_hits = []
+        for idx, paragraph in enumerate(paragraphs):
+            ptxt = paragraph.text.strip()
+            if not ptxt:
+                continue
+            if section_tags.get(id(paragraph._p)) in {"references", "availability"} or AVAILABILITY_HEADING_RE.match(ptxt):
+                continue
+            tags = detect_internal_version_tags(ptxt)
+            if tags:
+                version_hits.append({"paragraph_index": idx, "tags": tags, "excerpt": ptxt[:120]})
+        if version_hits:
+            findings.append(
+                {
+                    "severity": version_severity,
+                    "check": "internal_version_leakage",
+                    "hit_count": len(version_hits),
+                    "hits": version_hits[:20],
+                }
+            )
+
     return {
         "document": str(args.docx),
+        "detected_title": detected_title,
         "paragraph_count": len(paragraphs),
         "table_count": len(document.tables),
         "table_shapes": table_shapes,

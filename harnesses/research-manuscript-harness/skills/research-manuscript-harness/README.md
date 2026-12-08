@@ -59,13 +59,14 @@ For journals with different packaging conventions, replace `--si-docx`, `--workb
 `--no-workbook`, `--no-tiff-dir`, or `--no-toc`, and pass
 `--citation-style {numeric,author-year,author-date,auto}`,
 `--figure-placement {inline,legends-only}`, `--si-tiff-policy {required,embedded-only}`,
-`--require-lzw`, or `--highlights-docx <relative-highlights.docx> --highlights-max-chars 85`
-as required. Each optional/alternative declaration is explicit and fails closed
-with `INVALID_INPUT` when omitted or combined ambiguously.
+`--require-lzw`, `--highlights-docx <relative-highlights.docx> --highlights-max-chars 85`,
+`--check-title-sync`, `--cover-docx <relative-cover.docx>`, `--title-sync-doc <rel>`,
+or `--expected-title "<title>"` as required. Each optional/alternative declaration
+is explicit and fails closed with `INVALID_INPUT` when omitted or combined ambiguously.
 
 Companion deterministic checks in `scripts/`:
 
-- `audit_docx.py`: spacing (`--body-only-double-spacing`), plain-black color (`--allow-structured-emphasis`, `--allow-scientific-italics`, `--allow-heading-bold`, `w:val="auto"` black), font family (`--expect-font`), justified prose (`--expect-justified-prose`), comments/tracked changes/jargon, section word-count caps, math-set brace tolerance, and merged-cell empty-paragraph diagnostics.
+- `audit_docx.py`: spacing (`--body-only-double-spacing`), plain-black color (`--allow-structured-emphasis`, `--allow-scientific-italics`, `--allow-heading-bold`, `w:val="auto"` black), font family (`--expect-font`), justified prose (`--expect-justified-prose`), comments/tracked changes/jargon, section word-count caps, math-set brace tolerance, merged-cell empty-paragraph diagnostics, and publication-polish checks (`--check-title`/`--fail-on-title-issues`, `--check-superscripts`/`--fail-on-raw-carets`, `--check-latin-italics`/`--fail-on-unitalicized-latin`, `--check-version-leakage`/`--fail-on-version-leakage`, `--check-publication-polish`/`--fail-on-publication-polish`).
 - `audit_abbreviations.py`: independent `Abstract` vs `Main Body` vs standalone abbreviation scopes, table/`Notes:` self-containment, and single-use bloat detection (`--allow` for domain terms).
 - `audit_bibliography_metadata.py`: verifies DOI metadata against an offline CrossRef JSON cache (`--crossref-cache`) or live CrossRef REST API (`--live-crossref`), including SICI DOIs containing parentheses.
 

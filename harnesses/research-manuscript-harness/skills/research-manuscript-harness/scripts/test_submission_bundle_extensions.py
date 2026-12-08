@@ -571,5 +571,103 @@ class BibliographyMetadataAuditorTests(unittest.TestCase):
             )
 
 
+class TitleSynchronizationGateTests(unittest.TestCase):
+    def test_title_sync_not_applicable_pass_stale_and_safety(self) -> None:
+        title = "Decomposable Scoring Functions Across Chemical Regimes"
+        stale_title = "Old Preliminary Scoring Prototype Title"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_minimal_docx(
+                root / "main.docx",
+                [title, "Introduction", "Method text [1].", "References", "1. Author A, 2025."],
+            )
+            _write_minimal_docx(
+                root / "si.docx",
+                [f"Supporting Information for: {title}", "Supplementary methods."],
+            )
+            _write_minimal_docx(
+                root / "cover.docx",
+                ["Dear Editor,", f"Please consider our manuscript entitled \"{title}\"."],
+            )
+            (root / "GUIDE.md").write_text(f"# Guide\n- **Title**: `{title}`\n", encoding="utf-8")
+            (root / "notes.pdf").write_bytes(b"%PDF-1.4\n")
+            _write_sha256sums(root)
+
+            # 1) Omitted title-sync flags -> NOT_APPLICABLE
+            na_receipt = audit_bundle(
+                BundleConfig(
+                    bundle_root=root,
+                    main_docx="main.docx",
+                    si_docx="si.docx",
+                    checksum_manifest="SHA256SUMS",
+                )
+            )
+            self.assertEqual(na_receipt["gates"]["title_sync"]["status"], "NOT_APPLICABLE")
+
+            # 2) Matching title across main, SI, cover, and Markdown guide -> PASS (exit 2 without QA receipt)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = bundle_main(
+                    [
+                        "--bundle-root", str(root),
+                        "--main-docx", "main.docx",
+                        "--si-docx", "si.docx",
+                        "--no-workbook",
+                        "--no-tiff-dir",
+                        "--no-toc",
+                        "--cover-docx", "cover.docx",
+                        "--title-sync-doc", "GUIDE.md",
+                        "--check-title-sync",
+                        "--checksum-manifest", "SHA256SUMS",
+                    ]
+                )
+            self.assertEqual(rc, 2)
+            pass_receipt = json.loads(buf.getvalue())
+            self.assertEqual(pass_receipt["gates"]["title_sync"]["status"], "PASS")
+            self.assertEqual(pass_receipt["title_sync"]["missing_in"], [])
+
+            # 3) Stale cover letter title -> FAIL (stale_or_missing_title)
+            _write_minimal_docx(
+                root / "cover.docx",
+                ["Dear Editor,", f"Please consider \"{stale_title}\"."],
+            )
+            _write_sha256sums(root)
+            stale_receipt = audit_bundle(
+                BundleConfig(
+                    bundle_root=root,
+                    main_docx="main.docx",
+                    si_docx="si.docx",
+                    cover_docx="cover.docx",
+                    title_sync_docs=("GUIDE.md",),
+                    check_title_sync=True,
+                    checksum_manifest="SHA256SUMS",
+                )
+            )
+            self.assertEqual(stale_receipt["gates"]["title_sync"]["status"], "FAIL")
+            self.assertIn("cover.docx", stale_receipt["title_sync"]["missing_in"])
+            self.assertIn(
+                "stale_or_missing_title",
+                {f["code"] for f in stale_receipt["findings"] if f["gate"] == "title_sync"},
+            )
+
+            # 4) Escaping path blocked under path_safety; unsupported .pdf marks title_sync UNVERIFIED
+            _write_minimal_docx(
+                root / "cover.docx",
+                ["Dear Editor,", f"Updated title: {title}"],
+            )
+            _write_sha256sums(root)
+            unsafe_receipt = audit_bundle(
+                BundleConfig(
+                    bundle_root=root,
+                    main_docx="main.docx",
+                    cover_docx="../outside.docx",
+                    title_sync_docs=("notes.pdf",),
+                    checksum_manifest="SHA256SUMS",
+                )
+            )
+            self.assertEqual(unsafe_receipt["gates"]["path_safety"]["status"], "FAIL")
+            self.assertEqual(unsafe_receipt["gates"]["title_sync"]["status"], "UNVERIFIED")
+
+
 if __name__ == "__main__":
     unittest.main()

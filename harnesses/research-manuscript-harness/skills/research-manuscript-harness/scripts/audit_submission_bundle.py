@@ -38,6 +38,7 @@ STRUCTURAL_GATES = (
     "workbook",
     "images",
     "toc",
+    "title_sync",
     "manifest",
 )
 
@@ -103,6 +104,10 @@ class BundleConfig:
     require_lzw: bool = False
     highlights_docx: str | None = None
     highlights_max_chars: int = 85
+    cover_docx: str | None = None
+    title_sync_docs: tuple[str, ...] = ()
+    expected_title: str | None = None
+    check_title_sync: bool = False
 
 
 class FindingLog:
@@ -3076,6 +3081,179 @@ def _check_qa_receipt(
     return base_result
 
 
+def _normalize_title_text(text: str) -> str:
+    cleaned = (
+        text.replace("\u00a0", " ")
+        .replace("\u2018", "'")
+        .replace("\u2019", "'")
+        .replace("\u201c", '"')
+        .replace("\u201d", '"')
+        .replace("\u2013", "-")
+        .replace("\u2014", "-")
+    )
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+_TITLE_SYNC_METADATA_PREFIX_RE = re.compile(
+    r"^\s*(?:running\s+title|short\s+title|article\s+type|manuscript\s+type|original\s+(?:research\s+)?article|research\s+article|brief\s+report|review\s+article|letter\s+to\s+the\s+editor)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_docx_plain_text(
+    path: Path,
+    relative_path: str,
+    gate: str,
+    findings: FindingLog,
+    *,
+    already_parsed: bool = False,
+) -> tuple[str | None, list[tuple[str, bool]]]:
+    paragraphs: list[tuple[str, bool]] = []
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            if not already_parsed:
+                _inspect_zip_members(zf, relative_path, gate, findings)
+            document = _read_xml(zf, "word/document.xml", relative_path, gate, findings)
+            if document is None:
+                return None, []
+            body = document.find(f"{{{W_NS}}}body")
+            if body is None:
+                if not already_parsed:
+                    findings.add(gate, "blocker", "missing_docx_body", "DOCX has no document body.", path=relative_path)
+                return None, []
+            all_texts: list[str] = []
+            for paragraph, in_table in _walk_body_paragraphs(body):
+                text = _paragraph_text(paragraph).strip()
+                if not text:
+                    continue
+                all_texts.append(text)
+                if not in_table and len(paragraphs) < 20:
+                    p_pr = paragraph.find(f"{{{W_NS}}}pPr")
+                    p_style = p_pr.find(f"{{{W_NS}}}pStyle") if p_pr is not None else None
+                    style_val = p_style.get(f"{{{W_NS}}}val", "").casefold() if p_style is not None else ""
+                    paragraphs.append((text, style_val == "title"))
+            return "\n".join(all_texts), paragraphs
+    except (zipfile.BadZipFile, OSError):
+        if not already_parsed:
+            findings.add(gate, "blocker", "invalid_docx_zip", "DOCX file is not a readable ZIP package.", path=relative_path)
+        return None, []
+
+
+def _infer_docx_title(paragraphs: list[tuple[str, bool]]) -> str:
+    for text, is_title_style in paragraphs[:10]:
+        if is_title_style and text:
+            return text
+    for text, _ in paragraphs[:10]:
+        if re.match(r"^\s*(?:\d+(?:\.\d+)*\.?\s+)?abstract\b", text, re.IGNORECASE):
+            break
+        if _TITLE_SYNC_METADATA_PREFIX_RE.match(text):
+            continue
+        if len(text.split()) >= 3:
+            return text
+    return paragraphs[0][0] if paragraphs else ""
+
+
+def _check_title_sync(
+    targets: list[tuple[Path, str, bool]],
+    expected_title: str | None,
+    main_path: Path | None,
+    main_rel: str | None,
+    findings: FindingLog,
+) -> dict[str, Any]:
+    authoritative_title = (expected_title or "").strip()
+    main_plain: str | None = None
+    if not authoritative_title and main_path is not None and main_rel is not None:
+        main_plain, main_paras = _extract_docx_plain_text(
+            main_path, main_rel, "title_sync", findings, already_parsed=True
+        )
+        authoritative_title = _infer_docx_title(main_paras)
+
+    normalized_needle = _normalize_title_text(authoritative_title)
+    if not normalized_needle:
+        findings.add(
+            "title_sync",
+            "blocker",
+            "missing_authoritative_title",
+            "Unable to determine an authoritative manuscript title for cross-document title synchronization.",
+            path=main_rel,
+        )
+        return {
+            "authoritative_title": None,
+            "checked_documents": [],
+            "missing_in": [],
+        }
+
+    checked_documents: list[dict[str, Any]] = []
+    missing_in: list[str] = []
+    for path, rel_path, already_parsed in targets:
+        suffix = path.suffix.casefold()
+        raw_text: str | None = None
+        if suffix == ".docx":
+            if main_plain is not None and rel_path == main_rel:
+                raw_text = main_plain
+            else:
+                raw_text, _ = _extract_docx_plain_text(
+                    path, rel_path, "title_sync", findings, already_parsed=already_parsed
+                )
+        elif suffix in {".md", ".txt"}:
+            try:
+                raw_text = path.read_text(encoding="utf-8", errors="strict")
+            except (OSError, UnicodeDecodeError):
+                findings.add(
+                    "title_sync",
+                    "blocker",
+                    "unreadable_title_sync_doc",
+                    "Companion document could not be decoded as UTF-8 text.",
+                    path=rel_path,
+                )
+                continue
+        else:
+            findings.add(
+                "title_sync",
+                "unverified",
+                "unsupported_title_sync_format",
+                f"Title synchronization supports .docx, .md, and .txt files rather than {suffix or 'extensionless'} files.",
+                path=rel_path,
+            )
+            checked_documents.append({"path": rel_path, "status": "UNVERIFIED"})
+            continue
+
+        if raw_text is None:
+            checked_documents.append({"path": rel_path, "status": "UNREADABLE"})
+            continue
+
+        haystack = _normalize_title_text(raw_text)
+        if normalized_needle.casefold() not in haystack.casefold():
+            findings.add(
+                "title_sync",
+                "blocker",
+                "stale_or_missing_title",
+                "Document does not contain the authoritative manuscript title.",
+                path=rel_path,
+                details={"expected_title": authoritative_title},
+            )
+            checked_documents.append({"path": rel_path, "status": "MISSING"})
+            missing_in.append(rel_path)
+        elif normalized_needle not in haystack:
+            findings.add(
+                "title_sync",
+                "warning",
+                "title_casing_drift",
+                "Document matches the authoritative title case-insensitively with minor casing differences.",
+                path=rel_path,
+                details={"expected_title": authoritative_title},
+            )
+            checked_documents.append({"path": rel_path, "status": "CASE_WARNING"})
+        else:
+            checked_documents.append({"path": rel_path, "status": "MATCH"})
+
+    return {
+        "authoritative_title": authoritative_title,
+        "checked_documents": checked_documents,
+        "missing_in": missing_in,
+    }
+
+
 def _check_highlights(
     path: Path,
     relative_path: str,
@@ -3165,6 +3343,7 @@ def _finalize_receipt(
     *,
     data_archive: dict[str, Any] | None = None,
     highlights: dict[str, Any] | None = None,
+    title_sync: dict[str, Any] | None = None,
     audit_profile: dict[str, str] | None = None,
     not_applicable_gates: Iterable[str] = (),
 ) -> dict[str, Any]:
@@ -3224,6 +3403,7 @@ def _finalize_receipt(
         "workbook": public_workbook,
         "highlights": highlights,
         "data_archive": data_archive,
+        "title_sync": title_sync,
         "images": {
             "tiff_paths": tiff_paths,
             "verified_pairs": image_receipts,
@@ -3244,10 +3424,12 @@ def _finalize_receipt(
 
 def audit_bundle(config: BundleConfig) -> dict[str, Any]:
     findings = FindingLog()
-    inputs: dict[str, str | None] = {
+    inputs: dict[str, Any] = {
         "main_docx": None,
         "si_docx": None,
         "highlights_docx": None,
+        "cover_docx": None,
+        "title_sync_docs": [],
         "workbook": None,
         "data_archive": None,
         "tiff_dir": None,
@@ -3260,6 +3442,12 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
         "figure_placement": config.figure_placement,
         "si_tiff_policy": config.si_tiff_policy,
     }
+    title_sync_active = bool(
+        config.check_title_sync
+        or config.cover_docx is not None
+        or config.expected_title is not None
+        or config.title_sync_docs
+    )
     not_applicable_gates: list[str] = []
     if config.highlights_docx is None:
         not_applicable_gates.append("highlights")
@@ -3267,6 +3455,8 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
         not_applicable_gates.append("workbook")
     if config.toc is None:
         not_applicable_gates.append("toc")
+    if not title_sync_active:
+        not_applicable_gates.append("title_sync")
 
     inventory: dict[str, dict[str, Any]] = {}
     excluded_locks: list[str] = []
@@ -3277,6 +3467,7 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
     image_receipts: list[dict[str, Any]] = []
     tiff_paths: list[str] = []
     toc_result: dict[str, Any] | None = None
+    title_sync_result: dict[str, Any] | None = None
     manifest_result: dict[str, Any] | None = None
     qa_result: dict[str, Any] | None = None
 
@@ -3319,6 +3510,8 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
         path_specs["si_docx"] = (config.si_docx, "file", False, "path_safety")
     if config.highlights_docx is not None:
         path_specs["highlights_docx"] = (config.highlights_docx, "file", False, "path_safety")
+    if config.cover_docx is not None:
+        path_specs["cover_docx"] = (config.cover_docx, "file", False, "path_safety")
     if config.tiff_dir is not None:
         path_specs["tiff_dir"] = (config.tiff_dir, "directory", True, "path_safety")
     if config.workbook is not None:
@@ -3347,6 +3540,33 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
             findings.add(gate, "blocker", "missing_input_directory", "A configured bundle input is not a directory.", path=relative, details={"input": key})
             continue
         resolved[key] = candidate
+
+    resolved_title_sync_docs: list[tuple[Path, str]] = []
+    for raw_doc in config.title_sync_docs:
+        try:
+            relative = _normalize_relative(raw_doc, allow_root=False)
+            candidate = _resolve_bundle_path(root, relative)
+        except (TypeError, ValueError):
+            findings.add(
+                "path_safety",
+                "blocker",
+                "unsafe_relative_path",
+                "An input path is absolute, escaping, non-portable, or traverses a symlink.",
+                details={"input": "title_sync_docs"},
+            )
+            continue
+        inputs["title_sync_docs"].append(relative)
+        if not candidate.is_file():
+            findings.add(
+                "path_safety",
+                "blocker",
+                "missing_input_file",
+                "A configured bundle input is not a regular file.",
+                path=relative,
+                details={"input": "title_sync_docs"},
+            )
+            continue
+        resolved_title_sync_docs.append((candidate, relative))
 
     inventory, excluded_locks = _inventory_bundle(root, findings)
 
@@ -3492,6 +3712,29 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
         toc_result = _check_graphical_toc(
             resolved["toc"], inputs["toc"], main_document, findings
         )
+    if title_sync_active:
+        sync_targets: list[tuple[Path, str, bool]] = []
+        seen_sync: set[str] = set()
+        if config.expected_title is not None and "main_docx" in resolved and inputs["main_docx"]:
+            sync_targets.append((resolved["main_docx"], inputs["main_docx"], True))
+            seen_sync.add(inputs["main_docx"])
+        if "si_docx" in resolved and inputs["si_docx"] and inputs["si_docx"] not in seen_sync:
+            sync_targets.append((resolved["si_docx"], inputs["si_docx"], True))
+            seen_sync.add(inputs["si_docx"])
+        if "cover_docx" in resolved and inputs["cover_docx"] and inputs["cover_docx"] not in seen_sync:
+            sync_targets.append((resolved["cover_docx"], inputs["cover_docx"], False))
+            seen_sync.add(inputs["cover_docx"])
+        for cand_path, rel_path in resolved_title_sync_docs:
+            if rel_path not in seen_sync:
+                sync_targets.append((cand_path, rel_path, False))
+                seen_sync.add(rel_path)
+        title_sync_result = _check_title_sync(
+            sync_targets,
+            config.expected_title,
+            resolved.get("main_docx"),
+            inputs.get("main_docx"),
+            findings,
+        )
     if "checksum_manifest" in resolved and inputs["checksum_manifest"]:
         manifest_result = _check_manifest(
             resolved["checksum_manifest"], inputs["checksum_manifest"], inventory, excluded_locks, findings
@@ -3516,7 +3759,7 @@ def audit_bundle(config: BundleConfig) -> dict[str, Any]:
     return _finalize_receipt(
         findings, inputs, inventory, excluded_locks, documents, workbook_result,
         image_receipts, tiff_paths, toc_result, manifest_result, qa_result,
-        data_archive=data_archive_result, highlights=highlights_result,
+        data_archive=data_archive_result, highlights=highlights_result, title_sync=title_sync_result,
         audit_profile=audit_profile, not_applicable_gates=not_applicable_gates,
     )
 
@@ -3573,6 +3816,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--require-lzw", action="store_true", help="Require LZW compression (tiff_lzw) on all submission figure TIFFs.")
     parser.add_argument("--highlights-docx", default=None, help="Optional bundle-relative Highlights DOCX path.")
     parser.add_argument("--highlights-max-chars", type=int, default=85, help="Maximum allowed characters per highlight bullet (default: 85).")
+    parser.add_argument("--cover-docx", default=None, help="Optional bundle-relative Cover Letter DOCX path to check for title consistency.")
+    parser.add_argument("--title-sync-doc", action="append", default=[], help="Optional bundle-relative companion document (.docx, .md, .txt) checked for title consistency (repeatable).")
+    parser.add_argument("--expected-title", default=None, help="Expected authoritative manuscript title (inferred from --main-docx when omitted).")
+    parser.add_argument("--check-title-sync", action="store_true", help="Enable cross-document manuscript title synchronization checks.")
     parser.add_argument("--qa-receipt", help="Optional bundle-relative external-QA JSON receipt path.")
     return parser
 
@@ -3618,6 +3865,10 @@ def main(argv: Iterable[str] | None = None) -> int:
             require_lzw=args.require_lzw,
             highlights_docx=args.highlights_docx,
             highlights_max_chars=args.highlights_max_chars,
+            cover_docx=args.cover_docx,
+            title_sync_docs=tuple(args.title_sync_doc),
+            expected_title=args.expected_title,
+            check_title_sync=args.check_title_sync,
         )
     )
     _write_stdout_receipt(receipt)

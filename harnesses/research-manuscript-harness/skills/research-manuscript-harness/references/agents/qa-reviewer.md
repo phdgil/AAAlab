@@ -18,6 +18,7 @@ Independently inspect the one authoritative submission bundle, including rendere
 
 ## Scientific and semantic checks
 
+- Verify the manuscript title is constructively framed without unintended negative/limitation wording, aligns with keystone figures, omits internal semver tags, and matches identically across main, SI, cover letter, signed verification forms, editing certificates, and companion guides (`audit_submission_bundle.py --check-title-sync --cover-docx ... --title-sync-doc ...`).
 - Verify zero unresolved `{...}` comments and reconcile every tracked author decision and user steer across all affected artifacts.
 - Cross-check every numerical claim against authoritative evidence in the manuscript, SI, figures, tables, workbook, cover letter, and graphical TOC. Require exact supported precision and consistent values.
 - Require explicit, honest scope for full-fit/descriptive metrics, held-out estimates, positive-only recovery or concordance, and consistency checks. Block positive-only evidence presented as specificity or full external classification validation.
@@ -48,7 +49,7 @@ Independently inspect the one authoritative submission bundle, including rendere
 - Block an absent, unrun, stale, or hash-mismatched render/visual receipt. Re-run inspection after every change that can affect content, numbering, layout, embedding, fonts, or rendering.
 - Block clipped, truncated, undersized, low-contrast, or overlapping titles, annotations, data labels, axes, ticks, legends, colorbars, panel labels, and graphical-TOC text, as well as `-0` formatting artifacts, mismatched colorbar-to-cell units, or shrunk high-DPI canvases whose text collapses at print width. Require source correction and native print-scale regeneration rather than manual cropping or upscaling.
 - Verify each panel contains the intended categories and data, each panel label is unboxed and described, all comparison populations are precise, and final-size source and rendered appearances agree.
-- Verify target-journal formatting, including required plain-black text and line spacing, in the final rendered documents rather than source styles alone.
+- Verify target-journal formatting, including required plain-black text, line spacing, true typographic superscripts (zero raw ASCII `^` exponents such as `10^-6` or `2^3`), consistent italicization of Latin phrases (*in vitro*, *in vivo*, *in silico*, *ex vivo*, etc.), and zero internal semver leakage (`audit_docx.py --fail-on-publication-polish`), in the final rendered documents rather than source styles alone.
 
 ## Deliverables
 

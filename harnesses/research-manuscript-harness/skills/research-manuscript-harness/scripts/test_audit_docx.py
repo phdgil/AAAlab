@@ -164,6 +164,105 @@ class AuditDocxTests(unittest.TestCase):
             self.assertEqual(1, result["word_comment_count"])
             self.assertEqual(1, result["tracked_insertions"])
 
+    def test_title_framing_and_metrology_exemption(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            neg_path = Path(temporary) / "neg_title.docx"
+            doc = Document()
+            doc.add_paragraph("Original Article")
+            doc.add_paragraph("Limits and Failure Analysis of Screening Workflows v2.2.0")
+            doc.add_paragraph("Abstract")
+            doc.add_paragraph("Body summary.")
+            doc.save(neg_path)
+
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                rc = audit_docx.main([str(neg_path), "--fail-on-title-issues"])
+            self.assertEqual(1, rc)
+            res = json.loads(stdout.getvalue())
+            checks = {item["check"] for item in res["findings"]}
+            self.assertEqual({"negative_title_framing", "version_tag_in_title"}, checks)
+
+            met_path = Path(temporary) / "metrology_title.docx"
+            doc2 = Document()
+            doc2.add_paragraph("Sub-nanomolar Limit of Detection for Optical Chemical Sensing")
+            doc2.add_paragraph("Abstract")
+            doc2.add_paragraph("Clean metrology report.")
+            doc2.save(met_path)
+
+            stdout2 = io.StringIO()
+            with contextlib.redirect_stdout(stdout2):
+                rc2 = audit_docx.main([str(met_path), "--fail-on-title-issues"])
+            self.assertEqual(0, rc2)
+            res2 = json.loads(stdout2.getvalue())
+            self.assertEqual([], res2["findings"])
+
+    def test_raw_carets_latin_italics_and_version_leakage_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            dirty_path = Path(temporary) / "polish_dirty.docx"
+            doc = Document()
+            doc.add_paragraph("Constructive Chemical Prioritization Across Regimes")
+            doc.add_paragraph("Abstract")
+            doc.add_paragraph("Summary of triage performance using composite v2.2.0.")
+            p_math = doc.add_paragraph("Threshold P < 10^-6, scaled term (10^-6)^0.541, 2^3, and R^2.")
+            p_latin = doc.add_paragraph()
+            r1 = p_latin.add_run("in ")
+            r1.italic = True
+            p_latin.add_run("vitro")
+            p_latin.add_run(" assays complemented in silico and in vivo panels.")
+            tbl = doc.add_table(rows=1, cols=2)
+            tbl.rows[0].cells[0].text = "D^0.024"
+            tbl.rows[0].cells[1].text = "ex vivo assay"
+            doc.add_paragraph("Data and Code Availability")
+            doc.add_paragraph("Scripts are archived at https://github.com/example/repo/releases/tag/v1.0.0 as v1.0.0.")
+            doc.add_paragraph("References")
+            doc.add_paragraph("1. Author A. In vitro benchmark study. J. Test 2025. https://example.org/v3.1.0")
+            doc.save(dirty_path)
+
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                rc = audit_docx.main([str(dirty_path), "--fail-on-publication-polish"])
+            self.assertEqual(1, rc)
+            res = json.loads(stdout.getvalue())
+            by_check = {item["check"]: item for item in res["findings"]}
+            self.assertIn("raw_caret_exponent", by_check)
+            self.assertGreaterEqual(by_check["raw_caret_exponent"]["hit_count"], 2)
+            self.assertIn("unitalicized_latin_term", by_check)
+            flagged_terms = {h["term"].lower() for h in by_check["unitalicized_latin_term"]["hits"]}
+            self.assertEqual({"in vitro", "in silico", "in vivo", "ex vivo"}, flagged_terms)
+            self.assertIn("internal_version_leakage", by_check)
+            self.assertEqual(1, by_check["internal_version_leakage"]["hit_count"])
+
+            clean_path = Path(temporary) / "polish_clean.docx"
+            clean = Document()
+            clean.add_paragraph("Decomposable Scoring Functions Across Chemical Regimes")
+            clean.add_paragraph("Abstract")
+            clean.add_paragraph("Clean summary.")
+            p_sup = clean.add_paragraph("Threshold P < 10")
+            r_sup = p_sup.add_run("-6")
+            r_sup.font.superscript = True
+            p_sup.add_run(" and regex anchor ^[A-Z] with ")
+            for idx, term in enumerate(("in vitro", "in vivo", "in silico")):
+                if idx > 0:
+                    p_sup.add_run(", ")
+                r_lat = p_sup.add_run(term)
+                r_lat.italic = True
+            p_sup.add_run(".")
+            st_it = clean.styles.add_style("AllItalicStyle", 1)
+            st_it.font.italic = True
+            clean.add_paragraph("Supplementary ex vivo validation followed.", style=st_it)
+            clean.add_paragraph("Data and Code Availability")
+            clean.add_paragraph("Archived at https://github.com/example/repo/releases/tag/v1.0.0.")
+            clean.add_paragraph("References")
+            clean.add_paragraph("1. Author A. In vitro screening assay. J. Test 2025.")
+            clean.save(clean_path)
+
+            stdout_clean = io.StringIO()
+            with contextlib.redirect_stdout(stdout_clean):
+                rc_clean = audit_docx.main([str(clean_path), "--fail-on-publication-polish"])
+            self.assertEqual(0, rc_clean)
+            res_clean = json.loads(stdout_clean.getvalue())
+            self.assertEqual([], res_clean["findings"])
+
 
 if __name__ == "__main__":
     unittest.main()

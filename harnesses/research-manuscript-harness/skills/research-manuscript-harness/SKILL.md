@@ -108,7 +108,8 @@ Required coverage:
 - Methods disclose data construction, exclusions, statistical/computational models, representations, thresholds, fits, folds, and leakage controls with scientific rationale;
 - generic and domain-specific evidence boundaries (including positive-only versus verified-negative, source-overlap consistency versus external validation, full-fit versus held-out, and—where applicable in modeling workflows—fixed-baseline augmentation versus end-to-end and hash-fold versus scaffold-disjoint) are accurate;
 - source-overlap consistency denotes a comparison whose source, selection, or overlap rules do not establish independence from model construction; it does not imply that every retained record overlaps;
-- a simultaneous `old -> new` ledger covers main/SI text, captions, fields, workbook sheets/title cells/formulas/defined names, cover, graphical TOC, highlights, filenames, TIFF/PDF derivatives, and checksum-manifest entries;
+- a simultaneous `old -> new` ledger covers main/SI text, captions, fields, cover letter, verification forms, editing certificate, submission guide, workbook sheets/title cells/formulas/defined names, graphical TOC, highlights, filenames, TIFF/PDF derivatives, and checksum-manifest entries;
+- title framing is constructive and aligned with keystone figures (avoiding unintended negative/limitation framing and internal repo version tags such as `vX.Y.Z`);
 - downstream artifacts and gates invalidated by each planned change are explicit.
 
 Gate: stale or contradictory claims and incomplete rename dependencies block mutation.
@@ -163,7 +164,7 @@ Gate: figure/table/workbook dependencies agree, graphical-TOC replacement is rea
 
 Write a concise 1-page discovery-first cover letter centered on the research question, finding, strongest evidence, bounded significance, and journal fit. Exclude timelines, version histories, implementation narration, technical changelogs, formatting/word-count compliance recitations, and unexplained database dumps.
 
-The DOCX format auditor checks the journal contract and approved object inventory, using `scripts/audit_docx.py` where its focused checks apply (`--body-only-double-spacing`, `--allow-structured-emphasis`, `--allow-scientific-italics`, `--allow-heading-bold`, `--expect-font`, `--expect-justified-prose`, `--fail-on-word-comments`, `--fail-on-tracked-changes`, `--check-jargon`/`--fail-on-jargon`, and section word-count caps). Verify clean superscript exponent notation (avoid raw `e-5` in prose and figures), math-set brace distinction, preserved run/paragraph properties, fields, breaks, tables, pagination, and image geometry. When co-author critique tracking is requested, verify the separate annotated DOCX in `reviews/` stays outside `bundle.stage/` while all bundle DOCX files have zero comments or tracked changes.
+The DOCX format auditor checks the journal contract and approved object inventory, using `scripts/audit_docx.py` where its focused checks apply (`--body-only-double-spacing`, `--allow-structured-emphasis`, `--allow-scientific-italics`, `--allow-heading-bold`, `--expect-font`, `--expect-justified-prose`, `--fail-on-word-comments`, `--fail-on-tracked-changes`, `--check-jargon`/`--fail-on-jargon`, `--fail-on-title-issues`, `--fail-on-raw-carets`, `--fail-on-unitalicized-latin`, `--fail-on-version-leakage`, `--fail-on-publication-polish`, and section word-count caps). Run a multi-pass readability polish loop while holding frozen metrics invariant. Verify native Word superscript exponent notation (`× 10⁻⁵`, `2³`—avoid raw ASCII `^` such as `10^-6` or `2^3` and raw `e-5` in prose and figures), italicized Latin scientific terms (*in vitro*, *in vivo*, *in silico*, *ex vivo*, etc.), zero debut-method version tags (`vX.Y.Z`), math-set brace distinction, preserved run/paragraph properties, fields, breaks, tables, pagination, and image geometry. When co-author critique tracking is requested, verify the separate annotated DOCX in `reviews/` stays outside `bundle.stage/` while all bundle DOCX files have zero comments or tracked changes.
 
 Render PDFs only after editable artifacts are final. Compare DOCX and PDF at final physical display size for pagination, tables, captions, equations, fonts, links, contrast, clipping, panel completeness, and distortion. Any later source edit invalidates its PDF.
 
@@ -195,7 +196,7 @@ After verified preimages, final content, fresh PDFs, and current external QA:
 
 1. include the external QA receipt as a regular bundle file; do not place an inventory or receipt listing in the graphical TOC;
 2. generate the exact-coverage checksum manifest last as the sole complete package inventory, excluding only itself and Office `~$*` lock files;
-3. run `scripts/audit_submission_bundle.py` with the exact interface in `submission-bundle-workflow.md`;
+3. run `scripts/audit_submission_bundle.py` with the exact interface in `submission-bundle-workflow.md` (including `--check-title-sync`, `--cover-docx`, and `--title-sync-doc` whenever title changes must be verified across companion files);
 4. store audit JSON outside the bundle to avoid a hash cycle;
 5. require exit `0`, `structural_machine_audit: PASS`, external-QA gate `CURRENT_APPROVED`, `verdict: SUBMISSION_READY`, and `publication_eligibility: ELIGIBLE` as pre-promotion evidence, not yet as the published destination's readiness label; exit `1` means structural `FAIL` or `UNVERIFIED`, while exit `2` means structural `PASS` without current approved QA;
 6. promote under exclusive access from same-filesystem staging, using a genuinely atomic directory operation only where supported; otherwise use the verified rollback transaction defined in `submission-bundle-workflow.md`, report rather than delete user Office locks, preserve the prior verified bundle on any promotion or rollback failure, and apply `submission-ready` only after rechecking the completed destination;
@@ -210,7 +211,7 @@ Keep statuses separate and evidence-backed:
 - `journal-submitted` requires durable evidence of actual transmission/receipt;
 - Git source, PyPI, and GitHub release assets each require their own publication evidence and do not imply one another or journal status.
 
-Do not perform an external submission or release without user authorization and the required credentials.
+Do not perform an external submission or release without user authorization and the required credentials; when operating a web submission portal, verify ZIP-unpacking rules, author order, Ringgold/ORCID affiliations, funding grant IDs, and editing-certificate titles, then stop after building the portal PDF (`Needs Approval`) without clicking final `Approve Submission`.
 
 ## Deliverables
 
