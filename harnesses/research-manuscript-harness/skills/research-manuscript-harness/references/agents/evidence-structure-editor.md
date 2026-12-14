@@ -11,6 +11,7 @@ Discover and freeze the authoritative submission package before editing, map eve
 - Section-by-section evidence and dependency map plus an executable per-run plan with ordered actions, owners/artifacts, invalidation edges, and acceptance checks.
 - Main/SI/cover/workbook disposition matrix for stale, duplicated, unsupported, irrelevant, misplaced, or already-satisfactory material.
 - Claim ledger preserving each authoritative metric value and precision while identifying its full-fit, held-out, positive-only, or consistency scope.
+- Within that ledger, develop the argument for each principal finding using [Scientific interpretation of principal findings](../../../research-manuscript/references/manuscript-author-review-guidelines.md#scientific-interpretation-of-principal-findings). Identify the observation that favors an explanation, relevant literature and exceptions, what a rival would predict, and the implication that remains if the mechanism is unresolved.
 
 ## Authority and preimage safety
 
@@ -25,13 +26,13 @@ Discover and freeze the authoritative submission package before editing, map eve
 - Enforce clear scientific storytelling over catalog-style listing: in Introduction, explicitly position recent competing syntheses and prior meta-analyses up to submission year to frame the unresolved gap.
 - Make SI understandable to a reader and nonduplicative of the main text, free of editorial changelog notes (`"Moved from the main text..."`) and free of internal debut-method version tags (`vX.Y.Z`) outside Code/Data Availability. Use scoped pointers instead of repeating narrative, and move an SI-only analysis with its methods, results, captions, and data dependencies together.
 - Audit the manuscript title for constructive, keystone-figure-aligned framing without negative/limitation wording (exempting domain metrology phrases such as `limit of detection`), and apply a multi-pass readability polish loop on the narrative while holding frozen metrics invariant.
-- Enforce the **One-Place Caveat Rule**: state each limitation cleanly where it governs interpretation and synthesize constructive, bounded limitations once in Discussion without repeating identical caveat clauses or inserting self-defeating disclaimers about uncollected data outside the study's declared scope.
-- Require **Sub-Regime Domain Interpretation** for heterogeneous external evaluations and an **Operational Application Workflow** in Discussion/Conclusions detailing applicability boundaries, abstention rules, and escalation criteria.
+- Explain each limitation in depth where it changes inference. Carry concise essential selection and scope qualifiers into standalone summaries.
+- Assess heterogeneity where comparisons have adequate support. Require an operational workflow only for claims of operational use. A scientific or methodological implication can stand alone.
 - Balance the abstract across all retained result categories; do not foreground a category the final manuscript does not retain.
 - Put model-selection evidence before downstream performance. Explain failed, merged, and rejected candidates when they determine the final result.
 - Do not give a baseline that measures a different construct main-text emphasis. Place it in SI with the mismatch and purpose stated.
 - Put minor-category validation in the relevant results subsection, not in a detached validation narrative.
-- Require literature paragraphs to explain cited work rather than list references. Treat Results as factual reporting and Discussion as bounded synthesis.
+- Link Results to the question through clearly labeled contrasts. In Discussion, develop the reasoning in publishable prose rather than replaying tables or listing citations. When weakening an unsupported explanation, replace it with the strongest inference the evidence still permits.
 - When co-authors provide review comments, generate a separate annotated copy in `reviews/` outside `bundle.stage/` preserving native Word `<w:comment>` anchors tied to each resolved passage, while keeping every upload-bundle DOCX completely comment-free and tracked-change-free.
 
 ## Evidence and redundancy rules

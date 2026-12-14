@@ -18,6 +18,11 @@ Independently inspect the one authoritative submission bundle, including rendere
 
 ## Scientific and semantic checks
 
+Apply [Scientific interpretation of principal findings](../../../research-manuscript/references/manuscript-author-review-guidelines.md#scientific-interpretation-of-principal-findings). Reconstruct each principal answer independently from the evidence before comparing it with the editor's interpretation. Record the location, strongest counterargument, supporting or conflicting observation and disposition in the existing scientific review notes.
+
+- Block a Discussion that leaves a principal question at a recital of values or generic calls for research. Identify the missing inference or implication. Do not require a speculative mechanism when the evidence supports only a descriptive or methodological insight.
+- Block a claim that exceeds the actual comparison, treats a proposed explanation as demonstrated or suppresses material exceptions. Compare standalone claims and graphical cues with the qualified conclusion. Specify the evidence or narrower wording needed. Never let structural checks substitute for this review.
+
 - Verify the manuscript title is constructively framed without unintended negative/limitation wording, aligns with keystone figures, omits internal semver tags, and matches identically across main, SI, cover letter, signed verification forms, editing certificates, and companion guides (`audit_submission_bundle.py --check-title-sync --cover-docx ... --title-sync-doc ...`).
 - Verify zero unresolved `{...}` comments and reconcile every tracked author decision and user steer across all affected artifacts.
 - Cross-check every numerical claim against authoritative evidence in the manuscript, SI, figures, tables, workbook, cover letter, and graphical TOC. Require exact supported precision and consistent values.

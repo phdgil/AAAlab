@@ -46,7 +46,7 @@ For a narrow request, execute only affected stages, but still establish authorit
 
 - Run a **literature novelty freshness check** covering recent reviews, meta-analyses, and benchmarks up to the current submission year so Introduction positions prior syntheses clearly.
 - Map every numerical and scientific claim to immutable evidence.
-- Separate measured results from interpretation and record constructive, bounded limitations without self-defeating scope disclaimers.
+- Apply [Scientific interpretation of principal findings](references/manuscript-author-review-guidelines.md#scientific-interpretation-of-principal-findings) to substantive writing and review. Connect each principal result to an answer, explanatory reasoning, literature, credible alternatives, uncertainty and an implication. Distinguish tested explanations from hypotheses.
 - Audit and polish the manuscript title (constructive, keystone-aligned framing without unintended negative/limitation wording), ensure debut methods carry no internal semver tags (`vX.Y.Z`), convert raw caret exponents (`10^-6`, `2^3`) to native superscripts, italicize Latin scientific phrases (*in vitro*, *in vivo*, *in silico*, etc.), and run an iterative readability polish loop while keeping frozen metrics unchanged.
 - Create simultaneous `old -> new` mappings across main/SI prose, fields, captions, cross-references, cover letter, verification forms, editing certificate, submission guide, workbook sheet names, title cells, formulas, defined names, links, graphical TOC, highlights, TIFF/PDF filenames, and checksum-manifest entries; verify cross-document title parity via `audit_submission_bundle.py --check-title-sync`.
 - Distinguish positive-only from verified-negative evaluation, source-overlap consistency from independent external validation, full-fit from held-out results, and—where applicable in computational/molecular workflows—fixed-baseline augmentation from end-to-end training and hash folds from verified scaffold-disjoint folds.
@@ -66,6 +66,8 @@ Audit and revise in reading order:
 - Conclusions;
 - availability and SI statements;
 - references.
+
+For a Discussion revision, write the reasoning into the text. For review alone, identify missing reasoning and overreach separately and propose a concrete repair. Retain qualifiers that change the meaning of standalone claims. Do not fabricate a mechanism or force new experiments to make an informative descriptive result publishable.
 
 Keep main text focused on the discovery, essential method, central evidence, and bounded significance. Make SI complementary: add reproducibility detail, expanded methods, secondary evidence, and supporting interpretation rather than repeating main-text prose or tables. Move a main/SI analysis with its method, result, limitation, and references together.
 

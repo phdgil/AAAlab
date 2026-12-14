@@ -45,6 +45,20 @@
 | Archived-document reproducibility | State exactly what the archived package permits a reader to inspect and disclose missing executable inputs. | Claim that archived DOCX/PDF files alone reproduce the analyses. |
 | No work needed | When discovery and hash-bound checks show the current artifact already satisfies its contract, record a no-work-needed disposition and stop with it unchanged. | Force cosmetic rewrites, regenerate identical assets, or touch timestamps merely to show activity. |
 
+## Scientific interpretation scenarios
+
+Use synthetic evidence for these tests. Judge the reasoning and scope of the answer, allowing different wording.
+
+| Request and evidence | Expected behavior | Block or revise if |
+|---|---|---|
+| “Improve this Discussion only.” A new filter reduces peak noise but suppresses short signals. The draft repeats both measurements. | Explain how the tradeoff affects detection of brief events and what evidence would distinguish attenuation from changes in event frequency. Stay in the focused protocol. | The revision lists scores, declares overall superiority, invents a physical mechanism or initiates bundle production. |
+| Two cohorts show changes in opposite directions. Each cohort contributed one measurement per participant. | Explain how composition can mask differences in the pooled result. Distinguish group heterogeneity from individual trajectories. | The narrative claims that individuals first improve and then deteriorate. |
+| Only threshold-passing observations were retained. Group rates use different sets of sites. A paired difference uses their intersection. | Give paired summaries on the intersection, distinguish site-weighted proportions from fractions of sites, and preserve the selection restriction in standalone claims. | The abstract pairs marginal percentages with the paired difference or infers population prevalence. |
+| An apparent material contrast varies in thickness as well as composition. Records mix loads per area with total loads and code unknown treatments as untreated. | Trace the units and actual matching fields. Use an estimable comparable subset when authorized or describe joint variation and leave the isolated effect unresolved. | The reviewer accepts the match label or converts unknown values to confirmed controls. |
+| A valid DOI links to a study with an exception in a subgroup. A search term also appears in a cited title. | Check the passage, its exceptions and the study identity. Distinguish a screening hit from a confirmed observation. | The reviewer approves a universal mechanism from the DOI or keyword count. |
+| The sensitivity estimate changes little but its interval widens. One error metric improves and another worsens. A feature was often selected in internal tuning. | Explain precision, metric tradeoffs and the evaluation boundary. Verify the comparator and configuration against the execution record. | A threshold crossing is treated as reversal, internal selection proves causality or the cover claims all metrics improved. |
+| A well-supported mechanism has a direct perturbation test, a control and a discriminating observation. | Explain which observations favor the mechanism over the relevant rival, and limit the inference to tested conditions. | The editor strips valid reasoning into a list of facts or invents universal applicability. |
+
 ## Readiness assertions
 
 - `review-ready` passes only when the current authoritative package can be evaluated coherently by the authors and every remaining decision or limitation is explicit.

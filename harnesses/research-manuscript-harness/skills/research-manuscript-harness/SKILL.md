@@ -103,6 +103,7 @@ Required coverage:
 
 - a **literature novelty freshness check** covering recent reviews, meta-analyses, and competing benchmarks up to the current submission year so Introduction positions prior syntheses and unresolved gaps accurately;
 - every numerical claim maps to current immutable evidence;
+- for each principal finding, apply [Scientific interpretation of principal findings](../research-manuscript/references/manuscript-author-review-guidelines.md#scientific-interpretation-of-principal-findings) in the existing claim-evidence matrix. The methods auditor reconstructs the comparison from the executed analysis, the evidence editor develops the explanation and the citation auditor checks supporting and contrary evidence in context. Route numerical conflicts back to evidence reconciliation before dependent edits.
 - main and SI form a complementary narrative rather than repeat one another;
 - retained, merged, rejected, and failed candidates are explained where decision-relevant;
 - Methods disclose data construction, exclusions, statistical/computational models, representations, thresholds, fits, folds, and leakage controls with scientific rationale;
@@ -112,13 +113,15 @@ Required coverage:
 - title framing is constructive and aligned with keystone figures (avoiding unintended negative/limitation framing and internal repo version tags such as `vX.Y.Z`);
 - downstream artifacts and gates invalidated by each planned change are explicit.
 
-Gate: stale or contradictory claims and incomplete rename dependencies block mutation.
+Gate: reconcile stale or contradictory claims and incomplete dependencies before drafting affected passages. A limitation of the design may warrant a narrower conclusion. A disputed numerical result needs evidence reconciliation or omission.
 
 ### Phase 2: Coordinated manuscript and SI revision
 
 The main editor applies approved changes in reading order while SI is revised as complementary explanatory/reproducibility material. Preserve author XML run/paragraph properties, styles, fields, breaks, tracked-change state, comments, and table pagination outside the authorized scope. Do not reconstruct DOCX files from plain text or normalize formatting unless exact properties are approved.
 
 Literal brace comments and other instructions remain until their local and global applications are complete. A moved analysis carries its method, result, limitation, citation, figure/table, and workbook references with it.
+
+For substantive revision, turn the matrix into a scientific argument. Answer the research question, explain why the observed pattern matters, weigh credible alternatives against relevant literature and state the implication that survives uncertainty. Preserve the distinction between observation, inference and hypothesis from the Discussion through the title, abstract, highlights, cover and figures. An accurate list of results alone fails this gate.
 
 Gate: the latest author content survives; main/SI claims and identifiers agree; no unsupported claim strengthening or duplicated explanatory block remains.
 
@@ -179,6 +182,7 @@ Gate: unresolved required facts block `submission-ready` even when files parse a
 The independent QA reviewer reads and renders the final bundle from beginning to end. The verdict is fail-closed and includes:
 
 - exact claim/number/method/reference mismatches and supporting evidence;
+- independent assessment of each principal interpretation against the underlying comparison and material counterevidence. Record both missing scientific reasoning and unsupported inference under the existing `scientific_review` scope. Resolve either defect before approval.
 - separate semantic-citation and numbering findings;
 - main/SI/workbook/cover/graphical-TOC/TIFF/PDF/checksum-manifest consistency;
 - source-native and final-size embedded/rendered visual evidence;

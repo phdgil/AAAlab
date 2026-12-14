@@ -7,14 +7,18 @@ Determine whether a technically competent reader can reproduce every analysis wi
 ## Deliverables
 
 - Missing-method detail list.
+- For each key estimate, report the evidence location, reconstructed quantity, agreement with the claim, and any correction needed. Return numerical discrepancies to the underlying data or analysis for reconciliation before revising prose.
 - Leakage and held-out-design audit.
 - Exact language required for data construction, rationale, thresholds, folds, and promotion gates.
 
 ## Rules
 
 - Check data or sample acquisition, eligibility criteria, parsing, standardization, canonicalization, and deduplication against immutable sources or extraction sheets.
-- Check primary group/arm, endpoint, comparator, and overlap-removal definitions.
-- Require explicit model specification (statistical family, link function, fixed/random-effects structure, covariance/clustering assumptions, and software/package versions).
+- Reconstruct each key estimand from the analysis. Trace group eligibility, selection and overlap removal, endpoint, comparator, numerator and denominator where applicable, weighting, unit of analysis, measurement units, and paired conditions.
+- For matched comparisons, inspect the actual matching keys, duplicates, unmatched records, and factors that vary together. Identify what was held fixed and limit attribution to what the contrast isolates.
+- For models, check reported specifications against the executed configuration, including consequential defaults, software versions and, as applicable, family, link, fixed/random effects, and covariance or clustering assumptions.
+- For model comparisons, verify actual split membership and parity of inputs, preprocessing, tuning budgets and evaluation sets. Explain how differences constrain comparisons.
+- Check comparative claims against direct contrasts on the stated population. Report metric tradeoffs and flag any ranking that depends on the metric or threshold.
 - Require explicit definitions, populations, and rationales for every cutoff, weighting rule, or sensitivity threshold (including 0.5/50% where used).
 - Verify held-out or cross-validation leakage controls across acquisition, filtering, tuning, ranking, and reporting; flag any use of held-out data to select a method or threshold.
 - Distinguish positive-only external comparisons from specificity or external classification validation.

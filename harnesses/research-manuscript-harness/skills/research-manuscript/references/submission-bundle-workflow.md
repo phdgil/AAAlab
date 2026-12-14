@@ -114,6 +114,10 @@ For every title, running-title, or method-name update, execute **Atomic Title & 
 
 For every rename, keep a simultaneous `old -> new` mapping. Apply the complete mapping as one coordinated change; do not rename prose first and leave formulas or captions stale. Verify that no unintended old occurrence remains, formulas still resolve without `#REF!`, quoted sheet references are valid, title cells match their sheets, and captions/cross-references match the final objects. If an old term must remain in historical literature or quoted evidence, record the exception.
 
+For principal findings, extend the existing claim-evidence matrix using [Scientific interpretation of principal findings](manuscript-author-review-guidelines.md#scientific-interpretation-of-principal-findings). Keep one compact entry per argument in the working evidence, outside the submission files. Record the question, evidence location and exact comparison, supported inference and rationale, literature support or disagreement, competing explanation and discriminating evidence or gap, and implication with its scope. Mark which checks were performed and which remain proposals. A shared argument can cover related outcomes.
+
+If a source, denominator, unit, matching rule, model configuration or validation split conflicts with the text, trace the discrepancy to the analysis and resolve or withdraw the affected claim. Corrections to analytical inputs require versioned evidence and revalidation of affected outputs. A prose-only correction is appropriate when the evidence is sound and the reporting is wrong.
+
 Build a claim-evidence matrix that separates numerical identity from interpretation. In particular, use accurate generic distinctions:
 
 - **positive-only evaluation** has no verified negatives and cannot by itself establish discrimination, specificity, or a false-positive rate;
@@ -139,6 +143,8 @@ Revise the main manuscript for the discovery, essential method, central evidence
 SI must add explanation and reproducibility detail rather than repeat the main text. Put expanded methods, sensitivity checks, secondary analyses, supporting figures/tables, and enough provenance to interpret workbook data in SI. Keep a short cross-reference in the main text. Do not copy the same full method, result paragraph, or table into both documents merely for convenience.
 
 Retain negative or failed results when they bound the chosen method. Never strengthen a claim beyond the immutable evidence.
+
+Draft the argument in the main text. An accurate numerical recap without an answer or scientific implication, or an inference exceeding the design, fails the content review. Share decisive qualifiers across standalone summaries.
 
 Gate: main and SI are complementary, current author edits remain, comments/changes were handled only as authorized, and every edited claim maps to evidence.
 
@@ -213,8 +219,10 @@ Gate: the authoritative graphical TOC is current and undistorted; every captione
 QA has three separate evidence scopes whose receipt keys are exact:
 
 1. `visual_readability`: inspect every source asset at native size and every embedded DOCX/PDF rendering at final physical display size. Record display width/scale, clipping, smallest meaningful text, contrast, panel completeness, page breaks, table pagination, and image distortion.
-2. `citation_semantics`: verify citation-topic support independently of numbering.
+2. `citation_semantics`: verify source-level propositions and exceptions independently of numbering and metadata. Do not count keyword matches as confirmed observations without checking their context.
 3. `scientific_review`: check claims, exact numbers, denominators, labels, methods, split descriptions, limitations, main/SI/workbook consistency, and evidence boundaries.
+
+For `scientific_review`, independently trace each principal conclusion to its comparison, assess the strongest plausible challenge and record the supported interpretation or needed correction with its location. Keep the reasoning in the review record. The receipt schema remains unchanged.
 
 The reviewer must be independent of the final producer. Machine checks, hashes, package parsing, pixel dimensions, DPI tags, and successful scripts cannot certify readability, citation meaning, or scientific correctness. Any source or embedded view that is unreadable, clipped, misleading, or incomplete blocks release even when structural checks pass.
 

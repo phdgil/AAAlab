@@ -9,9 +9,9 @@ Apply these editorial and scientific rules together with `submission-bundle-work
 - Use publication-level scientific prose, not classroom explanation, lab notes, a development diary, or a technical changelog.
 - Explain what relevant prior studies did, what their evidence established, and how the present work differs.
 - Remove duplicated reasoning, vague claims, and sentences that do not advance the argument.
-- Use the narrowest claim supported by current immutable evidence, while framing limitations constructively within the study's declared scope—never undermine a synthesis with self-defeating disclaimers about uncollected data. Never turn consistency, inspectability, association, or a constructed comparison into independent, mechanistic, causal, or clinical validation.
+- State the most informative conclusion the design supports. Make limitations specific to the inference they change. Never promote consistency, association or a constructed comparison to independent, mechanistic, causal or clinical validation.
 - Give scientific rationale for consequential data, representation, cutoff, fold, candidate-selection, comparison, and external-source choices.
-- **One-Place Caveat Rule**: State each methodological or scope limitation crisply once where it first governs interpretation and synthesize its decision implication cleanly once in Discussion, rather than repeating identical disclaimer clauses across every paragraph.
+- **One-Place Caveat Rule**: Explain a limitation fully where it first matters and discuss its consequence. Repeat a short essential qualifier wherever an abstract, caption, highlight, graphic or cover claim would otherwise change meaning.
 - **Constructive Title Framing & Keystone-Figure Alignment**: Avoid negative, self-defeating, or limitation-centric framing in the manuscript title (e.g., avoid `limits`, `limitations`, `failure`, `inability`, `shortcomings`) unless the study is explicitly a formal refutation or failure-mode benchmark; exempted standard metrology phrases such as `limit of detection` or `confidence limit` remain permitted (`audit_docx.py --fail-on-title-issues`). Align the title with the principal method/discovery and the culminating keystone figure or practical triage contribution.
 - **Debut-Method Version Hygiene**: Do not attach internal repository or development semantic version tags (such as `v2.2.0`) to a newly introduced method, scoring function, or workflow in the title, abstract, main prose, tables, or figure panels (`audit_docx.py --fail-on-version-leakage`). Restrict release tags, commit hashes, and tag URLs to Data/Code Availability statements or explicit third-party software version citations.
 - **Multi-Pass Readability Polish Loop**: After content and numerical evidence are frozen, run an iterative refine -> independent critique -> re-edit loop to improve narrative clarity, transitions, and sentence flow while holding all frozen metrics, exact supported precision, and claim boundaries strictly invariant.
@@ -59,6 +59,7 @@ Use placeholders or an unresolved-input register during drafting. Missing or unc
   - formatting and DOI resolution confirm reference identity;
   - source content and topic must support the nearby proposition at the strength claimed.
 - A correct citation format or DOI match does not establish semantic support, and a relevant paper does not establish correct pairing. Never invent bibliographic details.
+- For evidence extracted from publications, reconcile study identifiers and titles separately from the bibliography. Treat keyword hits as leads. Check passages, exceptions and the relevant comparison before counting verified findings. Distinguish references, instrument descriptions and control-only results from observations of the target outcome. Record the source location and any access limit.
 
 ## Materials and Methods
 
@@ -85,18 +86,47 @@ Use placeholders or an unresolved-input register during drafting. Missing or unc
 - Integrate secondary category validation into the relevant category-validation subsection instead of creating a disconnected narrative.
 - Balance the abstract around the central final outcomes; do not let an auxiliary method dominate.
 - Keep a comparator that measures a different construct in SI when it would confuse the main claim, and explain the mismatch.
-- **Sub-Regime Domain Interpretation Gate**: For external, prospective, or multi-source evaluations, stratify model or score behavior across chemically or domain-coherent sub-regimes rather than reporting an unanalyzed pool of scores; state explicitly where the signal enriches or separates and where it hits structural blind spots.
+- **Sub-Regime Domain Interpretation Gate**: For heterogeneous evaluations, examine meaningful subgroups where supported and authorized. State where sparse or overlapping groups prevent an interpretable comparison. Identify exploratory strata.
 
 ## Discussion and Conclusions
 
-- Synthesize rather than replay Results.
-- **Operational Application Workflow Gate**: Provide a concrete, evidence-bounded application workflow showing how practitioners should use the metric or model in practice—including triage rules, applicability boundaries, when to abstain or escalate to orthogonal assays/models, and known failure modes.
+- Answer the research questions using the scientific interpretation review below. Explain what the results change, what may account for them and what remains uncertain.
+- **Operational Application Workflow Gate**: When recommending operational use, explain applicability, limitations, failure modes and when to abstain or escalate. For exploratory findings, identify the scientific implication without inventing a deployment recommendation.
 - Distinguish domain overlap from analytical specificity and source-overlap consistency from independent validation.
 - Interpret performance only within the documented positive/negative sampling and split regime.
 - Separate inspectability from mechanistic or causal explanation.
 - State what positive-only evidence can and cannot establish.
-- Discuss annotation dependence, constructed negatives, unresolved structures, operational thresholds, source overlap, data leakage controls, and important untested alternatives.
-- End Conclusions with the narrowest defensible claim.
+- Address applicable sources of uncertainty such as annotation dependence, constructed negatives, unresolved structures, operational thresholds, source overlap, leakage and important untested alternatives.
+- End Conclusions with the most informative supported answer to the original question. Preserve mixed, null or adverse findings when central. If a title style check flags wording, use a faithful neutral description of the question or contrast without implying a favorable effect.
+
+### Scientific interpretation of principal findings
+
+Apply this review to findings that answer a research question, change a conclusion, or appear in the title, abstract or other headline material. Minor descriptive rows need no separate explanation. For a focused review, work only on the requested claims. If drafting or revising a Discussion, supply publishable reasoning in the manuscript's language, even when the mechanism remains unknown.
+
+**Establish what was estimated.** In the existing claim-evidence matrix, link each principal answer to the relevant result and its location. Record the population or material, selection process, outcome, comparator, unit of observation and independent unit, denominator, scale, weighting and uncertainty as applicable. Distinguish a mean of within-group proportions from the fraction of groups meeting a criterion. For a paired contrast, calculate both summaries and the difference on the same pairs. Keep marginal estimates separately labeled. Selection on the outcome or its significance restricts inference even after matching. Describe how this could distort the comparison and state when the direction is unknown.
+
+**Develop a scientific explanation.** Use the following questions to shape a connected argument across findings. These are review prompts, not mandatory paragraph headings.
+
+1. What answer follows from the contrast? Explain what the direction, size and precision mean for the original question on an interpretable scale. Name a meaningful reference point where one is justified. Address mixed or inconclusive results with the same care as favorable results.
+2. Why might this pattern arise? Connect an observed feature to a plausible biological, physical, methodological or theoretical process. Explain why the process would predict that feature. Distinguish measured steps, inferences supported by this design and hypotheses motivated by other work. A detailed unmeasured pathway needs direct literature support for its links and a clear hypothesis label. Adding “may” to an unsupported mechanism is insufficient.
+   When a direct intervention, control or independent measurement distinguishes explanations, say which explanation it favors and why. Avoid replacing well-supported inference with blanket uncertainty.
+3. How does the result change existing understanding? Compare with the closest relevant evidence, including exceptions. Explain whether differences in population, comparator, exposure, endpoint, scale or design can account for agreement or disagreement. If no comparable evidence is available, describe that boundary without inventing novelty.
+4. What else could produce the pattern? For a contested explanation, identify a credible rival and the observation that would distinguish them. Use relevant negative results, sensitivity estimates or other existing evidence to weigh them. If the data cannot separate them, say what remains unresolved and preserve the narrower inference. Do not invent a mechanism to fill a gap.
+5. What follows within this scope? State a specific implication for understanding, measurement, practice or the next discriminating test. Give the reason it follows. A precise account of what the design can distinguish can be the main contribution of a descriptive or null study.
+
+**Challenge the inference before polishing.** Use the relevant checks only.
+
+- A positive average slope does not establish monotonicity. A two-level contrast cannot establish curvature. Opposite directions between groups or cancellation of signed changes cannot establish a within-unit reversal, temporal sequence or exhaustion. Inspect ordered trajectories at the appropriate level and separate direction from absolute magnitude.
+- Test a claimed difference with a direct contrast or interaction when estimable. Different significance labels alone cannot support it. Interpret the estimate and its uncertainty together. When a sensitivity analysis crosses a threshold, distinguish changes in magnitude, direction, precision and sample composition. An imprecise null result cannot establish equivalence.
+- For purportedly isolated factors, inspect the implemented matching keys, actual support and co-varying factors. Equality of unknown or default codes does not confirm identical conditions. Keep descriptive strata, within-unit comparisons, predictive selection and causal identification separate. Report conflicting metrics and influential small groups when consequential.
+- For a model claim, compare the reported setup with the executed configuration, splits, preprocessing and tuning. Verify that the compared models use comparable inputs and test observations except for the intended difference. If records are unavailable, identify the unverified part of the claim.
+- When an alternative could change the conclusion, prioritize a discriminating check feasible with existing evidence, such as a common-subset contrast, restricting to comparable units or omitting one influential source at a time. Respect the analysis scope. Label post hoc checks, retain contrary results and avoid choosing a subset for its p-value. With fixed evidence or unavailable data, explain the resulting uncertainty and restrict the claim. Never imply that a proposed check was run.
+
+**Review both failure modes.** If deleting the numbers leaves only “more research is needed”, explain the scientific consequence of the result. If the conclusion names a process, ask what evidence separates it from its strongest alternative. Preserve sound explanations when removing overclaims. Carry decisive eligibility or comparison restrictions into every standalone summary that would otherwise mislead.
+
+**Illustration.** Suppose a field instrument shows little mean bias in humid conditions, yet large positive and negative errors occur there and mean absolute error is higher than at dry sites. Different instruments were assigned to the two settings. A Discussion could read, “In humid conditions, overestimates and underestimates offset each other. Mean bias alone therefore understates the disagreement a user could encounter on individual readings. The higher absolute error at humid sites could reflect moisture sensitivity or differences among the instruments assigned to those sites. Comparing each instrument against the same reference across humidity levels would help distinguish these explanations.” If only pooled bias is available, do not infer cancellation within a subgroup.
+
+These principles draw on [ICMJE, Discussion](https://icmje.org/recommendations/browse/manuscript-preparation/preparing-for-submission.html), [STROBE, items 18–21](https://www.strobe-statement.org/download/strobe-checklist-cohort-case-control-and-cross-sectional-studies-combined/) for observational studies and [Cochrane Handbook, chapter 15](https://www.cochrane.org/authors/handbooks-and-manuals/handbook/current/chapter-15) for evidence synthesis. Apply design-specific requirements only where relevant.
 
 ## Main manuscript and Supporting Information
 
@@ -169,6 +199,7 @@ Use placeholders or an unresolved-input register during drafting. Missing or unc
 - [ ] Numerical evidence was hashed and kept immutable, separately from document recovery preimages.
 - [ ] Main and SI are complementary rather than repetitive.
 - [ ] Every claim and displayed number maps to authoritative evidence.
+- [ ] Each principal finding has a supported scientific interpretation. Independent review checked the comparison, plausible alternatives, uncertainty, literature context and bounded implication across summaries.
 - [ ] Positive-only/verified-negative, overlap/external, full-fit/held-out, fixed-baseline/end-to-end, and hash/scaffold distinctions are accurate where applicable.
 - [ ] Citation numbering and semantic topic support passed separate reviews.
 - [ ] Workbook sheets/tables have authorized keep/drop decisions and main-citation-first substantive order.
