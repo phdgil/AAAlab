@@ -1,21 +1,21 @@
 # KSC Auto Harness
 
-Lets a coding agent run jobs on the KISTI KSC supercomputers (Neuron now, Hangang when it returns; Slurm) from a Windows PC with WSL, without repeating known failures. The package installs one skill, `ksc-auto`, written for coding agents such as Claude Code, Codex CLI, opencode, openclaw and Antigravity CLI.
+Lets a coding agent run jobs on the KISTI KSC supercomputers — Neuron (`x86_64`) and Hangang (`6th-Gen`, `aarch64` `4× GH200` GPU nodes + `normal_cpu` `256`-core `x86_64` AMD Turin nodes; Slurm) — from a Windows PC with WSL, without repeating known failures. The package installs one skill, `ksc-auto`, written for coding agents such as Claude Code, Codex CLI, opencode, openclaw and Antigravity CLI.
 
 ## What it covers
 
-- The OTP login that only a human can do, and how that one login is reused for unattended work.
-- The mandatory `sbatch` rules (`--comment`, submitting from `/scratch`) and the NGC container quirks.
-- A dry run before every submission, a short smoke job before a long one, and the per-user limits.
-- Helper scripts to upload code, submit, guard and watch jobs with scripts instead of model tokens.
-- A shared task queue with GPU "slot" jobs, so many experiments fit into few jobs.
+- The OTP login that only a human can do, and how that one login is reused over OpenSSH `ControlMaster` for unattended work across Neuron and Hangang.
+- The mandatory `sbatch` rules (`--comment`, submitting from `/scratch`, never filling `/home01`'s 64 GB quota), Hangang `normal` / `normal_cpu` (`--cpus-per-task=256`) rules, and NGC / KISTI Apptainer container quirks.
+- A dry run before every submission, a short smoke job before a long one, per-user/per-partition limits, and full-quota saturation & dual-cluster queue-velocity rules across Hangang and Neuron.
+- Zero-`squeue` compute-node event watching (`ksc_watch_events.sh`, `0` `squeue` calls while waiting) so the agent stays silent while jobs run and wakes immediately on `JOB_EXIT`, `TASK_FAIL`, `QUEUE_DRAINED`, `DONE_MILESTONE`, or SSH disconnect without hitting Slurm RPC rate limits.
+- Helper scripts to upload code, submit, guard, watch events, and manage shared task queues with GPU and CPU "slot" runners (`sbatch_slots.sh` on Neuron, `sbatch_slots_hangang.sh` on Hangang `4× GH200`, `sbatch_slots_hangang_cpu.sh` on Hangang `normal_cpu`), so many experiments fit into few jobs.
 - A symptom-to-cause table for failed jobs.
 
 The package holds no credentials, account IDs or KSC software, and it does not replace the KSC user guides.
 
 ## Prerequisites
 
-- Your own KSC account on Neuron, with your own password and OTP.
+- Your own KSC account on Neuron and/or Hangang, with your own password and OTP.
 - Windows 11 with WSL2 and an Ubuntu distribution. The examples in `SKILL.md` use `Ubuntu-24.04`; use your distribution's name.
 - A coding agent that can run `wsl` commands and read files in its skills folder.
 - Node.js 18 or later for `aaalab`.
@@ -90,13 +90,13 @@ If the connection is gone (the PC slept or rebooted, WSL stopped, or the connect
 | Path | What |
 |---|---|
 | `skills/ksc-auto/SKILL.md` | The skill the agent reads |
-| `skills/ksc-auto/scripts/` | The 12 helper scripts: `ksc_check.sh`, `ksc_status.sh`, `ksc_upload.sh`, `ksc_submit.sh`, `ksc_guard.sh`, `ksc_watch.sh`, `ksc_run.sh`, `ksc_free_gpus.sh`, `ksc_queue_add.sh`, `ksc_queue_move.sh`, `sbatch_slots.sh`, `sbatch_container_template.sh` |
+| `skills/ksc-auto/scripts/` | The 15 helper scripts: `ksc_check.sh`, `ksc_status.sh`, `ksc_upload.sh`, `ksc_submit.sh`, `ksc_guard.sh`, `ksc_watch.sh`, `ksc_watch_events.sh`, `ksc_run.sh`, `ksc_free_gpus.sh`, `ksc_queue_add.sh`, `ksc_queue_move.sh`, `sbatch_slots.sh`, `sbatch_slots_hangang.sh`, `sbatch_slots_hangang_cpu.sh`, `sbatch_container_template.sh` |
 | `install.ps1`, `install.sh` | Copy `skills/ksc-auto` into `<agent home>/skills/` |
 | `scripts/validate_harness.ps1` | Structure, line-ending and public-content check |
 
 ## Limits
 
-The facts in `SKILL.md` were checked on the live Neuron system on 2026-11-27 and are dated there. Partitions, limits and system status can change, so confirm them against the KSC notices and user guides before relying on them.
+The Neuron facts in `SKILL.md` were checked on the live system on 2026-11-27, and the Hangang (`normal` `4× GH200` + `normal_cpu` `256`-core `x86_64`), zero-`squeue` event-watching, and full-quota saturation rules were checked live on 2026-12-14/16 and are dated there. Partitions, quotas, container image paths, and system status can change, so confirm them against the KSC notices and user guides before relying on them.
 
 ## Validate
 

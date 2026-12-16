@@ -6,7 +6,9 @@ $errors = New-Object System.Collections.Generic.List[string]
 $helpers = @(
     "ksc_check.sh", "ksc_free_gpus.sh", "ksc_guard.sh", "ksc_queue_add.sh",
     "ksc_queue_move.sh", "ksc_run.sh", "ksc_status.sh", "ksc_submit.sh",
-    "ksc_upload.sh", "ksc_watch.sh", "sbatch_container_template.sh", "sbatch_slots.sh"
+    "ksc_upload.sh", "ksc_watch.sh", "ksc_watch_events.sh",
+    "sbatch_container_template.sh", "sbatch_slots.sh",
+    "sbatch_slots_hangang.sh", "sbatch_slots_hangang_cpu.sh"
 )
 $required = @(
     "README.md", "NOTICE", "LICENSE_AUDIT.md", "THIRD_PARTY_NOTICES.md",
@@ -34,6 +36,7 @@ if (Test-Path -LiteralPath $skillFile -PathType Leaf) {
 # Public-package patterns: the repository is public and the skill must stay free of account data.
 $patterns = [ordered]@{
     "absolute Windows user path" = '(?i)\b[A-Z]:[\\/]+Users[\\/]'
+    "WSL Windows user path"      = '(?i)/mnt/[a-z]/Users/'
     "KSC account-like ID"        = '(?i)\b[a-z]\d{3,4}[a-z]\d{2}\b'
     "e-mail address"             = '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}'
     "credential pattern"         = 'gh[pousr]_[A-Za-z0-9]{20,}|\bsk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
