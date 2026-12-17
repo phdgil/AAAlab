@@ -263,6 +263,163 @@ class AuditDocxTests(unittest.TestCase):
             res_clean = json.loads(stdout_clean.getvalue())
             self.assertEqual([], res_clean["findings"])
 
+    def test_title_conciseness_and_catalog_enumeration_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            concise_path = Path(temporary) / "concise.docx"
+            doc_concise = Document()
+            doc_concise.add_paragraph("Structure-Guided Prioritization of Selective Kinase Inhibitors Across Chemical Regimes")
+            doc_concise.add_paragraph("Abstract")
+            doc_concise.add_paragraph("Concise summary.")
+            doc_concise.save(concise_path)
+
+            stdout_concise = io.StringIO()
+            with contextlib.redirect_stdout(stdout_concise):
+                rc_concise = audit_docx.main([str(concise_path), "--check-title", "--fail-on-title-issues"])
+            self.assertEqual(0, rc_concise)
+            self.assertEqual([], json.loads(stdout_concise.getvalue())["findings"])
+
+            iupac_path = Path(temporary) / "iupac.docx"
+            doc_iupac = Document()
+            doc_iupac.add_paragraph("Synthesis of 1,2,4-Triazole and 1,3,5-Triazine Catalysts")
+            doc_iupac.add_paragraph("Abstract")
+            doc_iupac.add_paragraph("Chemical catalysis study.")
+            doc_iupac.save(iupac_path)
+
+            stdout_iupac = io.StringIO()
+            with contextlib.redirect_stdout(stdout_iupac):
+                rc_iupac = audit_docx.main([str(iupac_path), "--check-title", "--fail-on-title-issues"])
+            self.assertEqual(0, rc_iupac)
+            self.assertEqual([], json.loads(stdout_iupac.getvalue())["findings"])
+
+            catalog_short_path = Path(temporary) / "catalog_short.docx"
+            doc_catalog_short = Document()
+            doc_catalog_short.add_paragraph(
+                "Systematic Molecular Design Platform with Neural Scoring, Automated Docking, "
+                "Multi-Stage Filtering, and Three-Dimensional Physical Auditing"
+            )
+            doc_catalog_short.add_paragraph("Abstract")
+            doc_catalog_short.add_paragraph("Pipeline summary.")
+            doc_catalog_short.save(catalog_short_path)
+
+            stdout_cat_short = io.StringIO()
+            with contextlib.redirect_stdout(stdout_cat_short):
+                rc_cat_short = audit_docx.main([str(catalog_short_path), "--check-title", "--fail-on-title-issues"])
+            self.assertEqual(1, rc_cat_short)
+            cat_short_findings = {item["check"]: item for item in json.loads(stdout_cat_short.getvalue())["findings"]}
+            self.assertEqual({"catalog_list_title"}, set(cat_short_findings.keys()))
+            self.assertEqual(3, cat_short_findings["catalog_list_title"]["prose_comma_count"])
+
+            laundry_long_path = Path(temporary) / "laundry_long.docx"
+            doc_laundry_long = Document()
+            doc_laundry_long.add_paragraph(
+                "Systematic Molecular Design Platform for Selective Kinase Discovery with Neural Scoring, "
+                "Automated Docking, Multi-Stage Filtering, and Three-Dimensional Physical Auditing"
+            )
+            doc_laundry_long.add_paragraph("Abstract")
+            doc_laundry_long.add_paragraph("Expanded pipeline summary.")
+            doc_laundry_long.save(laundry_long_path)
+
+            stdout_long = io.StringIO()
+            with contextlib.redirect_stdout(stdout_long):
+                rc_long = audit_docx.main([str(laundry_long_path), "--check-title", "--fail-on-title-issues"])
+            self.assertEqual(1, rc_long)
+            long_findings = {item["check"]: item for item in json.loads(stdout_long.getvalue())["findings"]}
+            self.assertEqual({"excessive_title_length", "catalog_list_title"}, set(long_findings.keys()))
+            self.assertEqual(19, long_findings["excessive_title_length"]["word_count"])
+            self.assertGreater(long_findings["excessive_title_length"]["char_count"], 165)
+
+            stdout_override = io.StringIO()
+            with contextlib.redirect_stdout(stdout_override):
+                rc_override = audit_docx.main(
+                    [
+                        str(laundry_long_path),
+                        "--check-title",
+                        "--fail-on-title-issues",
+                        "--allow-enumerated-title",
+                        "--max-title-words",
+                        "25",
+                        "--max-title-chars",
+                        "220",
+                    ]
+                )
+            self.assertEqual(0, rc_override)
+            self.assertEqual([], json.loads(stdout_override.getvalue())["findings"])
+
+            stdout_disabled = io.StringIO()
+            with contextlib.redirect_stdout(stdout_disabled):
+                rc_disabled = audit_docx.main(
+                    [
+                        str(laundry_long_path),
+                        "--check-title",
+                        "--fail-on-title-issues",
+                        "--allow-enumerated-title",
+                        "--max-title-words",
+                        "0",
+                        "--max-title-chars",
+                        "0",
+                    ]
+                )
+            self.assertEqual(0, rc_disabled)
+            self.assertEqual([], json.loads(stdout_disabled.getvalue())["findings"])
+
+            stdout_warn = io.StringIO()
+            with contextlib.redirect_stdout(stdout_warn):
+                rc_warn = audit_docx.main([str(laundry_long_path), "--check-title"])
+            self.assertEqual(0, rc_warn)
+            warn_findings = json.loads(stdout_warn.getvalue())["findings"]
+            self.assertEqual(2, len(warn_findings))
+            self.assertTrue(all(item["severity"] == "warning" for item in warn_findings))
+
+            # Connector branch with exactly 2 prose commas (does not hit the >=3 whole-title shortcut)
+            conn_two_path = Path(temporary) / "connector_two_commas.docx"
+            doc_conn = Document()
+            doc_conn.add_paragraph("Molecular Design Platform with Neural Scoring, Automated Docking, and Physical Auditing")
+            doc_conn.add_paragraph("Abstract")
+            doc_conn.add_paragraph("Connector list summary.")
+            doc_conn.save(conn_two_path)
+
+            stdout_conn = io.StringIO()
+            with contextlib.redirect_stdout(stdout_conn):
+                rc_conn = audit_docx.main([str(conn_two_path), "--fail-on-title-issues"])
+            self.assertEqual(1, rc_conn)
+            conn_findings = json.loads(stdout_conn.getvalue())["findings"]
+            self.assertEqual(1, len(conn_findings))
+            self.assertEqual("catalog_list_title", conn_findings[0]["check"])
+            self.assertEqual(2, conn_findings[0]["prose_comma_count"])
+
+            # Independent word-count boundary (18 pass vs 19 fail) and char-count boundary (165 pass vs 166 fail)
+            stdout_18w = io.StringIO()
+            with contextlib.redirect_stdout(stdout_18w):
+                rc_18w = audit_docx.main(
+                    [str(concise_path), "--fail-on-title-issues", "--title-text", " ".join(["word"] * 18)]
+                )
+            self.assertEqual(0, rc_18w)
+
+            stdout_19w = io.StringIO()
+            with contextlib.redirect_stdout(stdout_19w):
+                rc_19w = audit_docx.main(
+                    [str(concise_path), "--fail-on-title-issues", "--title-text", " ".join(["word"] * 19)]
+                )
+            self.assertEqual(1, rc_19w)
+            f_19w = json.loads(stdout_19w.getvalue())["findings"]
+            self.assertEqual(["excessive_title_length"], [item["check"] for item in f_19w])
+            self.assertEqual(19, f_19w[0]["word_count"])
+
+            title_165 = " ".join(["a" * 10] * 15) + "b"  # 15 words, 165 chars
+            title_166 = title_165 + "b"  # 15 words, 166 chars
+            stdout_165c = io.StringIO()
+            with contextlib.redirect_stdout(stdout_165c):
+                rc_165c = audit_docx.main([str(concise_path), "--fail-on-title-issues", "--title-text", title_165])
+            self.assertEqual(0, rc_165c)
+
+            stdout_166c = io.StringIO()
+            with contextlib.redirect_stdout(stdout_166c):
+                rc_166c = audit_docx.main([str(concise_path), "--fail-on-title-issues", "--title-text", title_166])
+            self.assertEqual(1, rc_166c)
+            f_166c = json.loads(stdout_166c.getvalue())["findings"]
+            self.assertEqual(["excessive_title_length"], [item["check"] for item in f_166c])
+            self.assertEqual(166, f_166c[0]["char_count"])
+
 
 if __name__ == "__main__":
     unittest.main()

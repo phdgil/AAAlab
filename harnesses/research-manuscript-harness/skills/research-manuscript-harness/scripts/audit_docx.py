@@ -77,6 +77,12 @@ METROLOGY_LIMIT_EXEMPT_RE = re.compile(
     r"\b(?:(?:detection|quantification|quantitation|confidence|exposure|threshold|tolerance|regulatory|upper|lower|reporting)\s+limits?|limits?\s+of\s+(?:detection|quantification|quantitation|agreement|blank))\b",
     re.IGNORECASE,
 )
+PROSE_COMMA_RE = re.compile(r",\s+")
+CATALOG_TITLE_CONNECTOR_RE = re.compile(
+    r"\b(?:with|via|using|through|by|combining|integrating|uniting|coupling|incorporating|featuring)\b",
+    re.IGNORECASE,
+)
+CATALOG_TITLE_CONJUNCTION_RE = re.compile(r"(?:\b(?:and|or)\b|&)", re.IGNORECASE)
 RAW_CARET_EXPONENT_RE = re.compile(
     r"(?:\([^()\s]+\)|[A-Za-z0-9\u0370-\u03FFµ]+)\s*\^\s*(?:\{[^{}\s]+\}|\([^()\s]+\)|[+-]?\d+(?:\.\d+)?|[+-]?[A-Za-z](?:[A-Za-z0-9_+-]*)?)"
 )
@@ -139,6 +145,19 @@ def detect_internal_version_tags(text: str) -> list[str]:
     """Return semantic version tokens (e.g., v2.2.0) outside URLs."""
     cleaned = URL_STRIP_RE.sub(" ", text)
     return [match.group(0) for match in INTERNAL_SEMVER_RE.finditer(cleaned)]
+
+
+def detect_catalog_list_title(text: str) -> tuple[bool, int]:
+    """Detect catalog-style enumerated titles using prose comma boundaries (exempting IUPAC locants)."""
+    prose_comma_count = len(PROSE_COMMA_RE.findall(text))
+    if prose_comma_count >= 3:
+        return True, prose_comma_count
+    connector = CATALOG_TITLE_CONNECTOR_RE.search(text)
+    if connector is not None:
+        tail = text[connector.end() :]
+        if len(PROSE_COMMA_RE.findall(tail)) >= 2 and CATALOG_TITLE_CONJUNCTION_RE.search(tail):
+            return True, prose_comma_count
+    return False, prose_comma_count
 
 
 def _compile_latin_terms_pattern(terms: Iterable[str]) -> re.Pattern[str] | None:
@@ -567,9 +586,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-abstract-words", type=int)
     parser.add_argument("--max-methods-words", type=int)
     parser.add_argument("--max-total-words-ex-refs", type=int)
-    parser.add_argument("--check-title", action="store_true", help="Flag negative/limitation framing or version tags in the manuscript title.")
-    parser.add_argument("--fail-on-title-issues", action="store_true", help="Treat title framing or version-tag issues as blockers.")
+    parser.add_argument("--check-title", action="store_true", help="Flag negative/limitation framing, excessive length, catalog-list enumeration, or version tags in the manuscript title.")
+    parser.add_argument("--fail-on-title-issues", action="store_true", help="Treat title framing, conciseness, catalog-list, or version-tag issues as blockers.")
     parser.add_argument("--title-text", help="Explicit manuscript title override for title checks.")
+    parser.add_argument("--max-title-words", type=int, default=18, help="Maximum allowed title word count when title checks are active (<= 0 disables; default: 18).")
+    parser.add_argument("--max-title-chars", type=int, default=165, help="Maximum allowed title character count when title checks are active (<= 0 disables; default: 165).")
+    parser.add_argument("--allow-enumerated-title", action="store_true", help="Allow authorized multi-part/enumerated titles when title checks are active.")
     parser.add_argument("--check-superscripts", action="store_true", help="Flag raw caret exponents such as 10^-6 or 2^3 instead of true superscripts.")
     parser.add_argument("--fail-on-raw-carets", action="store_true", help="Treat raw caret exponents as blockers.")
     parser.add_argument("--check-latin-italics", action="store_true", help="Flag unitalicized Latin scientific phrases such as in vitro, in vivo, and in silico.")
@@ -894,6 +916,9 @@ def audit_docx_file(args: argparse.Namespace) -> dict[str, object]:
 
     if check_title:
         effective_title = (getattr(args, "title_text", None) or "").strip() or detected_title
+        max_title_words = 18 if getattr(args, "max_title_words", None) is None else int(getattr(args, "max_title_words"))
+        max_title_chars = 165 if getattr(args, "max_title_chars", None) is None else int(getattr(args, "max_title_chars"))
+        allow_enumerated_title = bool(getattr(args, "allow_enumerated_title", False))
         if effective_title:
             masked_title = METROLOGY_LIMIT_EXEMPT_RE.sub(" ", effective_title)
             neg_matches = [m.group(0) for m in NEGATIVE_TITLE_TERMS_RE.finditer(masked_title)]
@@ -916,6 +941,33 @@ def audit_docx_file(args: argparse.Namespace) -> dict[str, object]:
                         "tags": title_ver_hits,
                     }
                 )
+            title_words = effective_title.split()
+            title_chars = len(effective_title)
+            if (max_title_words > 0 and len(title_words) > max_title_words) or (
+                max_title_chars > 0 and title_chars > max_title_chars
+            ):
+                findings.append(
+                    {
+                        "severity": title_severity,
+                        "check": "excessive_title_length",
+                        "title": effective_title,
+                        "word_count": len(title_words),
+                        "char_count": title_chars,
+                        "max_words": max_title_words,
+                        "max_chars": max_title_chars,
+                    }
+                )
+            if not allow_enumerated_title:
+                is_catalog_title, prose_comma_count = detect_catalog_list_title(effective_title)
+                if is_catalog_title:
+                    findings.append(
+                        {
+                            "severity": title_severity,
+                            "check": "catalog_list_title",
+                            "title": effective_title,
+                            "prose_comma_count": prose_comma_count,
+                        }
+                    )
 
     section_tags = _paragraph_section_tags(document) if (check_latin or check_version) else {}
 
